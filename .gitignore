@@ -1,0 +1,15 @@
+# AidFlow coordinator dashboard and its backend.
+# dashboard/ and backend/ have their own .gitignore files too.
+
+# macOS
+.DS_Store
+
+# Local copies and design handoff, not part of the code
+dashboard-backup-before-comment-removal/
+*.zip
+
+# The iOS app lives here locally but isn't part of this repo
+AidFlow/
+AidFlow.xcodeproj/
+README.md
+build/
