@@ -226,3 +226,15 @@ def test_rules_respect_negation():
     assert "Medical" in flags_for("debris", "Tree fell, my son is injured.")
     s = suggest("medical", "My father (78) has chest pain and can't walk.", 3)
     assert s.level == 1 and "Elderly" in s.flags and "chest pain" in s.reasons
+
+
+def test_phone_link(client, monkeypatch):
+    from app.routes import dashboard
+
+    assert client.get("/v1/dashboard/phone-link").status_code == 401
+    h = coordinator(client)
+    monkeypatch.setattr(dashboard, "lan_address", lambda: "192.168.1.20")
+    local = client.get("http://localhost:8000/v1/dashboard/phone-link", headers=h).json()
+    assert local["url"] == "http://192.168.1.20:8000"
+    monkeypatch.setattr(dashboard, "lan_address", lambda: None)
+    assert client.get("http://localhost:8000/v1/dashboard/phone-link", headers=h).json()["url"] is None

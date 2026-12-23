@@ -7,11 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:demo": "tsc -b && vite build --config vite.demo.config.ts"
   },
   "dependencies": {
+    "@fontsource-variable/overpass": "^5.3.1",
+    "@fontsource-variable/public-sans": "^5.3.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.58.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",
@@ -24,7 +28,10 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "oxlint": "^1.81.0",
+    "topojson-client": "^3.1.0",
     "typescript": "~6.0.2",
-    "vite": "^8.3.0"
+    "us-atlas": "^3.0.1",
+    "vite": "^8.3.0",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

@@ -7,6 +7,7 @@ session token (or the shared coordinator key, for scripts).
 from __future__ import annotations
 
 import json
+import socket
 import secrets
 import time
 from collections import defaultdict
@@ -415,6 +416,31 @@ def add_coordinator(
 class EventStateOut(BaseModel):
     event: Optional[EventOut]
     coordinators: List[str]
+
+
+class PhoneLinkOut(BaseModel):
+    url: Optional[str]
+
+
+def lan_address() -> Optional[str]:
+    """This computer's address on its own network. Connecting a UDP socket
+    picks the right interface without sending anything."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            address = s.getsockname()[0]
+    except OSError:
+        return None
+    return None if address.startswith("127.") or address == "0.0.0.0" else address
+
+
+@router.get("/phone-link", response_model=PhoneLinkOut)
+def phone_link(request: Request, _: CoordinatorAccess = Depends(require_coordinator)) -> PhoneLinkOut:
+    """Where a phone on the same Wi-Fi can open AidFlow."""
+    if (request.url.hostname or "") not in ("localhost", "127.0.0.1", "::1"):
+        return PhoneLinkOut(url=str(request.base_url).rstrip("/"))
+    address = lan_address()
+    return PhoneLinkOut(url=f"http://{address}:{request.url.port or 80}" if address else None)
 
 
 @router.get("/event", response_model=EventStateOut)
@@ -1047,6 +1073,8 @@ class OldestOut(BaseModel):
     need_label: str
     town: str
     severity: Optional[int]
+    # False while the severity is only a suggestion.
+    rated: bool
     submitted_at: str
 
 
@@ -1106,7 +1134,8 @@ def operations(_: CoordinatorAccess = Depends(require_coordinator), db: Session 
         in_progress=stage_count("help_on_the_way"), resolved=stage_count("done"), open=len(open_rows),
         by_severity=by_sev, by_town=town_table(db),
         oldest=[OldestOut(id=r.id, reference=r.reference, need_label=NEED_LABELS.get(r.need, r.need), town=r.town,
-                          severity=r.severity or r.suggested_severity, submitted_at=iso(r.submitted_at))
+                          severity=r.severity or r.suggested_severity, rated=r.severity is not None,
+                          submitted_at=iso(r.submitted_at))
                 for r in untouched],
         log=[LogOut(at=iso(e.at), request_id=e.request_id, reference=e.request.reference, decision=e.summary,
                     by=e.coordinator.initials if e.coordinator else "Key", reason=e.reason or "") for e in events],

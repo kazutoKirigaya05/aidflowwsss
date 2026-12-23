@@ -20,11 +20,8 @@ export function Logo({ markSize = 32, onDark = false }: { markSize?: number; onD
         />
       </svg>
       <span
-        style={{
-          font: `600 ${wordSize}px/1 var(--font-display)`,
-          letterSpacing: '.02em',
-          color: onDark ? 'var(--ground)' : 'var(--text-ink)',
-        }}
+        className="word"
+        style={{ font: `740 ${wordSize}px/1 var(--font-display)`, color: onDark ? '#fff' : 'var(--text-ink)' }}
       >
         AidFlow
       </span>
@@ -32,17 +29,39 @@ export function Logo({ markSize = 32, onDark = false }: { markSize?: number; onD
   )
 }
 
-export function SeverityBadge({ level, small = false }: { level: Level | null | undefined; small?: boolean }) {
-  if (!level) return <span className={`sev un${small ? ' small' : ''}`}>Unscored</span>
+export const SEVERITY_FILL: Record<Level, string> = { 1: 'var(--sev-1)', 2: 'var(--sev-2)', 3: 'var(--sev-3)', 4: 'var(--sev-4)' }
+
+// A county route marker. Filled once a coordinator has rated the request;
+// outlined while the level is only a suggestion.
+export function Shield({ level, size = 40, suggested = false }: { level: Level | null | undefined; size?: number; suggested?: boolean }) {
+  const color = level ? SEVERITY_FILL[level] : 'var(--line-strong)'
+  const solid = level && !suggested
   return (
-    <span className={`sev s${level}${small ? ' small' : ''}`}>
-      <b>S{level}</b>
-      {SEVERITY_NAMES[level]}
+    <svg className="shield" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+      <path
+        d="M20 3.5 36.5 15.6 30.3 35.5H9.7L3.5 15.6Z"
+        fill={solid ? color : '#fff'} stroke={color} strokeWidth={solid ? 4 : 3.5} strokeLinejoin="round"
+      />
+      <text x="20" y="26" textAnchor="middle" fill={solid && level === 1 ? '#fff' : 'var(--text-ink)'}>
+        {level ? `S${level}` : '?'}
+      </text>
+    </svg>
+  )
+}
+
+export function SeverityBadge({ level, small = false, suggested = false }: { level: Level | null | undefined; small?: boolean; suggested?: boolean }) {
+  return (
+    <span className={`sev${small ? ' small' : ''}`}>
+      <Shield level={level} size={small ? 34 : 40} suggested={suggested} />
+      <span>
+        {level ? SEVERITY_NAMES[level] : 'Not rated'}
+        {level && suggested ? <span className="note"> suggested</span> : null}
+      </span>
     </span>
   )
 }
 
-export function Tag({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'alert' | 'flag' }) {
+export function Tag({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'alert' | 'info' }) {
   return <span className={`tag${tone === 'neutral' ? '' : ` ${tone}`}`}>{children}</span>
 }
 
@@ -117,7 +136,7 @@ export function Lightbox({ id, onClose }: { id: string; onClose: () => void }) {
   }, [onClose])
   return (
     <div className="lightbox" role="dialog" aria-modal="true" aria-label="Photo, full size" onClick={onClose}>
-      <button className="btn quiet icon" aria-label="Close" onClick={onClose}>
+      <button className="btn quiet icon" aria-label="Close photo" onClick={onClose}>
         <X size={22} />
       </button>
       <AuthImage id={id} alt="Requester photo, full size" />
@@ -153,7 +172,7 @@ export function Field({
       <span className="label">{label}</span>
       {children}
       {(error || hint) && (
-        <span className="hint-text" style={error ? { color: 'var(--warn-text)' } : undefined}>
+        <span className="hint-text" style={error ? { color: 'var(--sev-1)' } : undefined}>
           {error || hint}
         </span>
       )}
@@ -169,5 +188,23 @@ export function CommunityPhoto() {
         alt="Volunteers passing sandbags hand to hand to clear them after a flood in St. Clair, Minnesota"
       />
     </figure>
+  )
+}
+
+// Asks before something that can't be taken back.
+export function Confirm({ title, text, action, onYes, onClose }: { title: string; text: string; action: string; onYes: () => void; onClose: () => void }) {
+  return (
+    <Modal
+      label={title}
+      onClose={onClose}
+      foot={
+        <>
+          <button className="btn quiet" onClick={onClose}>Go back</button>
+          <button className="btn danger" onClick={onYes}>{action}</button>
+        </>
+      }
+    >
+      <div className="modal-body"><p style={{ margin: 0, color: 'var(--text-ink)' }}>{text}</p></div>
+    </Modal>
   )
 }

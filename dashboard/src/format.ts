@@ -4,14 +4,14 @@ export const SEVERITY_NAMES: Record<Level, string> = { 1: 'Critical', 2: 'High',
 export const STAGE_NAMES: Record<Stage, string> = {
   received: 'New',
   assigned: 'Assigned',
-  help_on_the_way: 'In Progress',
+  help_on_the_way: 'In progress',
   done: 'Resolved',
 }
 export const NEEDS: { value: string; label: string }[] = [
   { value: 'medical', label: 'Medical' },
-  { value: 'water_rescue', label: 'Water Rescue' },
+  { value: 'water_rescue', label: 'Water rescue' },
   { value: 'shelter', label: 'Shelter' },
-  { value: 'food_and_water', label: 'Food and Water' },
+  { value: 'food_and_water', label: 'Food and water' },
   { value: 'debris', label: 'Debris' },
   { value: 'other', label: 'Other' },
 ]
@@ -39,20 +39,18 @@ export function ref(r: { reference: string | null; id: string }): string {
   return r.reference ?? r.id.slice(0, 8)
 }
 
-export function severityNote(r: QueueRow): { text: string; strong: boolean } {
-  if (r.severity != null) {
-    if (r.severity_source === 'override' && r.overridden_from)
-      return { text: `${r.rated_by ?? 'Coordinator'} override from S${r.overridden_from}`, strong: false }
-    return { text: '', strong: false }
-  }
-  if (r.suggested_severity != null && r.suggestion_strength != null)
-    return {
-      text: r.suggestion_source === 'model' ? `Confidence ${r.suggestion_strength.toFixed(2)}` : `Match ${r.suggestion_strength.toFixed(2)}`,
-      strong: false,
-    }
-  return { text: 'Needs your rating', strong: true }
+export function severityNote(r: QueueRow): { override: string } {
+  if (r.severity_source === 'override' && r.overridden_from)
+    return { override: `changed from S${r.overridden_from} by ${r.rated_by ?? 'a coordinator'}` }
+  return { override: '' }
 }
 
 export function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, '')}`
+}
+
+// The server's labels are in title case, for texts.
+export function needIn(need_label: string, town: string): string {
+  const need = need_label === 'Other' ? 'Other request' : need_label.charAt(0) + need_label.slice(1).toLowerCase()
+  return town ? `${need} in ${town}` : need
 }

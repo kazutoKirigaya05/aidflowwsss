@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Activity, ClipboardCheck, ListOrdered, Map as MapIcon, Menu, Users, X } from 'lucide-react'
+import { Activity, ClipboardCheck, ListOrdered, Map as MapIcon, Smartphone, Users } from 'lucide-react'
+import { PhoneLink } from './PhoneLink'
 import { api } from '../api'
 import { useSession } from '../session'
 import { day } from '../format'
 import { Field, Logo, Modal } from './ui'
 
 const NAV = [
-  { to: '/queue', label: 'Sorting Queue', icon: ListOrdered, count: true },
-  { to: '/review', label: 'Request Review', icon: ClipboardCheck },
-  { to: '/teams', label: 'Assign Teams', icon: Users },
-  { to: '/coverage', label: 'Coverage Map', icon: MapIcon },
-  { to: '/operations', label: 'Operations', icon: Activity },
+  { to: '/queue', label: 'Sorting queue', short: 'Queue', icon: ListOrdered, count: true },
+  { to: '/review', label: 'Review next', short: 'Review', icon: ClipboardCheck },
+  { to: '/teams', label: 'Teams and shelters', short: 'Teams', icon: Users },
+  { to: '/coverage', label: 'Coverage map', short: 'Map', icon: MapIcon },
+  { to: '/operations', label: 'Operations', short: 'Ops', icon: Activity },
 ]
 
-function Sidebar({ onClose }: { onClose?: () => void }) {
+function Sidebar({ onPhone }: { onPhone: () => void }) {
   const { openCount, setOpenCount } = useSession()
   useEffect(() => {
     if (openCount != null) return
@@ -25,23 +26,23 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
   const { pathname } = useLocation()
   return (
     <aside className="sidebar">
-      <div className="brand">
-        <Logo onDark />
-        {onClose && (
-          <button className="drawer-close" aria-label="Close menu" onClick={onClose}>
-            <X size={20} />
-          </button>
-        )}
-      </div>
+      <div className="brand"><Logo onDark /></div>
       <nav className="nav" aria-label="Main">
-        {NAV.map(({ to, label, icon: Icon, count }) => (
-          <NavLink key={to} to={to} onClick={onClose} aria-current={pathname.startsWith(to) ? 'page' : undefined}>
-            <Icon size={20} aria-hidden="true" />
-            <span style={{ flex: 1 }}>{label}</span>
+        {NAV.map(({ to, label, short, icon: Icon, count }) => (
+          <NavLink key={to} to={to} title={label} aria-label={label} aria-current={pathname.startsWith(to) ? 'page' : undefined}>
+            <Icon size={22} aria-hidden="true" />
+            <span className="long">{label}</span>
+            <span className="short">{short}</span>
             {count && openCount != null && <span className="count">{openCount}</span>}
           </NavLink>
         ))}
       </nav>
+      <div className="foot">
+        <button onClick={onPhone} title="Open on a phone" aria-label="Open on a phone">
+          <Smartphone size={22} aria-hidden="true" />
+          <span className="long">Open on a phone</span>
+        </button>
+      </div>
     </aside>
   )
 }
@@ -87,7 +88,7 @@ function EventEditor({ onClose }: { onClose: () => void }) {
         </label>
         {error && <p className="error-text">{error}</p>}
         <button className="btn full" type="submit" disabled={busy || !name.trim()}>
-          {busy ? 'Saving…' : 'Save Event'}
+          {busy ? 'Saving…' : 'Save event'}
         </button>
       </form>
     </Modal>
@@ -117,7 +118,7 @@ function AddCoordinator({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal label="Add a Coordinator" onClose={onClose}>
+    <Modal label="Add a coordinator" onClose={onClose}>
       {done ? (
         <div className="modal-body">
           <p style={{ margin: 0, color: 'var(--text-ink)' }}>{done}</p>
@@ -138,7 +139,7 @@ function AddCoordinator({ onClose }: { onClose: () => void }) {
           </Field>
           {error && <p className="error-text">{error}</p>}
           <button className="btn full" type="submit" disabled={busy}>
-            {busy ? 'Adding…' : 'Add Coordinator'}
+            {busy ? 'Adding…' : 'Add coordinator'}
           </button>
         </form>
       )}
@@ -146,7 +147,7 @@ function AddCoordinator({ onClose }: { onClose: () => void }) {
   )
 }
 
-function TopBar({ onMenu, onEditEvent }: { onMenu: () => void; onEditEvent: () => void }) {
+function TopBar({ onEditEvent }: { onEditEvent: () => void }) {
   const { coordinator, event, onDuty, signOut } = useSession()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -165,12 +166,9 @@ function TopBar({ onMenu, onEditEvent }: { onMenu: () => void; onEditEvent: () =
 
   return (
     <header className="topbar">
-      <button className="btn quiet icon only-compact" aria-label="Open menu" onClick={onMenu}>
-        <Menu size={18} />
-      </button>
+      <span className="mark"><Logo markSize={28} /></span>
       <button
         className="event-title"
-        style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
         title={[
           event ? `${event.is_active ? 'Active' : 'Ended'}${event.started_at ? `, started ${day(event.started_at)}` : ''}` : '',
           onDuty.length ? `Coordinators on duty: ${onDuty.join(', ')}` : '',
@@ -178,7 +176,8 @@ function TopBar({ onMenu, onEditEvent }: { onMenu: () => void; onEditEvent: () =
         ].filter(Boolean).join('. ')}
         onClick={onEditEvent}
       >
-        {event ? [event.name, event.area].filter(Boolean).join(', ') : 'Set up the event'}
+        <b>{event ? event.name : 'Set up the event'}</b>
+        {event?.area && <span>{event.area}{event.is_active ? '' : ', ended'}</span>}
       </button>
       <div style={{ flex: 1 }} />
       {coordinator && (
@@ -214,37 +213,22 @@ function TopBar({ onMenu, onEditEvent }: { onMenu: () => void; onEditEvent: () =
   )
 }
 
-export function Shell({ title, children }: { title: string; children: ReactNode }) {
-  const [drawer, setDrawer] = useState(false)
+export function Shell({ title, children, hasAction = false }: { title: string; children: ReactNode; hasAction?: boolean }) {
   const [editing, setEditing] = useState(false)
-  const { pathname } = useLocation()
-  useEffect(() => setDrawer(false), [pathname])
+  const [phone, setPhone] = useState(false)
   useEffect(() => {
     document.title = `${title} - AidFlow`
   }, [title])
-  useEffect(() => {
-    if (!drawer) return
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setDrawer(false)
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [drawer])
 
   return (
     <div className="shell">
-      <Sidebar />
+      <Sidebar onPhone={() => setPhone(true)} />
       <div className="content">
-        <TopBar onMenu={() => setDrawer(true)} onEditEvent={() => setEditing(true)} />
-        <main className="main">{children}</main>
+        <TopBar onEditEvent={() => setEditing(true)} />
+        <main className={`main${hasAction ? ' has-action' : ''}`}>{children}</main>
       </div>
-      {drawer && (
-        <>
-          <div className="drawer-scrim" onClick={() => setDrawer(false)} />
-          <div className="drawer">
-            <Sidebar onClose={() => setDrawer(false)} />
-          </div>
-        </>
-      )}
       {editing && <EventEditor onClose={() => setEditing(false)} />}
+      {phone && <PhoneLink onClose={() => setPhone(false)} />}
     </div>
   )
 }

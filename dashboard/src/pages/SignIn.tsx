@@ -62,25 +62,27 @@ export function SignIn() {
     }
   }
 
-  const where = event ? [event.name, event.area].filter(Boolean).join(', ') : ''
   const heading = { signin: 'Sign in', setup: 'Set up the dashboard', 'setup-elsewhere': 'Set up the dashboard', forgot: 'Reset password', reset: 'Choose a new password' }[mode]
   const action = {
     signin: busy ? 'Signing in…' : 'Sign in',
-    setup: busy ? 'Setting up…' : 'Create Coordinator Account',
+    setup: busy ? 'Setting up…' : 'Create coordinator account',
     'setup-elsewhere': '',
-    forgot: busy ? 'Sending…' : 'Send Reset Code',
-    reset: busy ? 'Saving…' : 'Save Password and Sign in',
+    forgot: busy ? 'Sending…' : 'Send reset code',
+    reset: busy ? 'Saving…' : 'Save password and sign in',
   }[mode]
 
   return (
     <div className="auth">
-      <div className="dark">
-        <Logo onDark />
+      <div className="scene">
         <CommunityPhoto />
-        <p>{where ? `Coordinator access for ${where}` : 'Coordinator access for AidFlow'}</p>
+        <div className="sign">
+          <p className="line">{event?.name || 'Disaster relief coordination'}</p>
+          <p>{event?.area || 'Every request sorted, staffed and tracked in one place.'}</p>
+        </div>
       </div>
       <div className="light">
         <form onSubmit={submit} noValidate>
+          <Logo markSize={36} />
           <h1 className="h1">{heading}</h1>
 
           {mode === 'setup' && (
@@ -142,7 +144,7 @@ export function SignIn() {
           )}
 
           {mode !== 'setup-elsewhere' && (
-            <button className="btn full" type="submit" disabled={busy}>
+            <button className="btn full big" type="submit" disabled={busy}>
               {action}
             </button>
           )}
@@ -157,7 +159,7 @@ export function SignIn() {
             </button>
           )}
           {mode === 'signin' && (
-            <span style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+            <span style={{ display: 'flex', gap: '4px 24px', flexWrap: 'wrap', borderTop: '1px solid var(--line)', paddingTop: 16 }}>
               <Link className="text-link" to="/get-help">
                 Need help? Send a request
               </Link>

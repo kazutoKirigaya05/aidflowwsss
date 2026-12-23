@@ -46,14 +46,17 @@ export function RegisterShelter() {
 
   return (
     <div className="auth wide">
-      <div className="dark">
-        <Logo onDark />
+      <div className="scene">
         <CommunityPhoto />
-        <p>Register a volunteer shelter</p>
+        <div className="sign">
+          <p className="line">Open your doors</p>
+          <p>Churches, schools and community centers can offer beds, meals and space.</p>
+        </div>
       </div>
       <div className="light">
         {done ? (
-          <div style={{ width: 528, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="done">
+            <Logo markSize={36} />
             <h1 className="h1">Thank you</h1>
             <p style={{ margin: 0, color: 'var(--text-ink)' }}>
               We have {done}. A coordinator will call the contact number to confirm before sending anyone.
@@ -62,7 +65,8 @@ export function RegisterShelter() {
           </div>
         ) : (
           <form onSubmit={submit}>
-            <h1 className="h1">Register Shelter</h1>
+            <Logo markSize={36} />
+            <h1 className="h1">Register a volunteer shelter</h1>
             <div className="grid2">
               <label className="sq span">
                 <span>Shelter name</span>
@@ -92,7 +96,7 @@ export function RegisterShelter() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ font: '600 14px var(--font-body)', color: 'var(--text-ink)' }}>What you can offer</span>
+              <span className="q">What you can offer</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {OFFERS.map((o) => (
                   <button key={o} type="button" className="offer" aria-pressed={form.offers.includes(o)} onClick={() => toggle(o)}>
@@ -102,7 +106,7 @@ export function RegisterShelter() {
               </div>
             </div>
 
-            <span className="caption" style={{ marginTop: 4 }}>Contact</span>
+            <h2 className="h3">Who should we call?</h2>
             <div className="grid2">
               <label className="sq">
                 <span>Contact name</span>
@@ -121,7 +125,7 @@ export function RegisterShelter() {
             {error && <p className="error-text" role="alert">{error}</p>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginTop: 4 }}>
               <button className="btn" type="submit" disabled={busy}>
-                {busy ? 'Sending…' : 'Register Shelter'}
+                {busy ? 'Sending…' : 'Register shelter'}
               </button>
               <Link className="text-link" to="/">Back to sign in</Link>
             </div>

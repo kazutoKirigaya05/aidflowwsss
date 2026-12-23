@@ -23,9 +23,11 @@ Tests: `.venv/bin/python -m pytest -q`
 
 ## The coordinator dashboard
 
-`dashboard/` is a Vite + React + TypeScript app styled with plain CSS, built
-to match `AidFlow Coordinator.dc.html` from the design handoff (the original,
-desktop design: slate sidebar, white top bar, black-ruled tables).
+`dashboard/` is a Vite + React + TypeScript app styled with plain CSS
+(`src/index.css`). The frame is the blue of US roadside service signs, so warm
+colors always mean urgency. Severity is a county route marker: filled once a
+coordinator has rated a request, outlined while it's only a suggestion. Phones
+get a tab bar at the bottom, tablets an icon rail.
 
 | Screen | Path |
 | --- | --- |
@@ -117,6 +119,15 @@ seconds. It signs in as a guest, like the app's "Continue without an account".
 To play both sides: open http://localhost:8000/get-help in one window and send
 a request, then sign in to the dashboard in another window, rate it, assign a
 team and mark it In Progress, and watch the first window update.
+
+**On a phone.** Start the server, then click "Open on a phone" in the
+dashboard and scan a code. The phone must be on the same Wi-Fi. Phones only
+share their location with https sites, so on this address people tap the map
+instead of using "Use my current location".
+
+**Phone preview.** `cd dashboard && npm run build:demo` writes
+`dist-demo/demo.html`: the whole app in one file with made-up requests and a
+stand-in server (`src/demo/server.ts`). The photo model doesn't run in it.
 
 **Developing it.** `cd dashboard && npm run dev` serves it with hot reload at
 http://localhost:5173 and passes API calls to the server on :8000. Node 24 is

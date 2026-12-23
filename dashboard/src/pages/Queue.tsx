@@ -1,55 +1,75 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Activity, Map as MapIcon } from 'lucide-react'
-import { api, type QueueRow } from '../api'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Search } from 'lucide-react'
+import { api, type Level, type QueueRow } from '../api'
+import { RequestMap } from '../components/RequestMap'
 import { Shell } from '../components/Shell'
-import { AuthImage, SeverityBadge } from '../components/ui'
-import { NEEDS, ref, severityNote, waiting } from '../format'
+import { AuthImage, Shield, Tag } from '../components/ui'
+import { NEEDS, SEVERITY_NAMES, STAGE_NAMES, needIn, people, ref, severityNote, waiting } from '../format'
 import { rememberQueue } from '../queueMemory'
 import { usePolling, useSession } from '../session'
 
 const TABS = [
-  { id: 'severity', label: 'Severity', note: 'Sorted by severity, then time waiting' },
-  { id: 'new', label: 'New', note: 'Not opened yet, newest first' },
-  { id: 'unassigned', label: 'Unassigned', note: 'No team yet, sorted by severity' },
+  { id: 'severity', label: 'All open' },
+  { id: 'new', label: 'Not opened' },
+  { id: 'unassigned', label: 'No team' },
 ] as const
 
-function Row({ r, selected, onOpen }: { r: QueueRow; selected: boolean; onOpen: () => void }) {
-  const sub = severityNote(r)
+const LEVELS: Level[] = [1, 2, 3, 4]
+const levelOf = (r: QueueRow) => r.severity ?? r.suggested_severity
+
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
+  useEffect(() => {
+    const m = window.matchMedia('(min-width: 1280px)')
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+function SideMap() {
+  const { data } = usePolling((signal) => api.coverage(signal), [], 10000)
+  if (!data) return null
   return (
-    <div
-      className="qrow qgrid"
-      role="link"
-      tabIndex={-1}
-      aria-current={selected ? 'true' : undefined}
-      onClick={onOpen}
-      data-id={r.id}
-    >
-      <div className="c-sev">
-        <SeverityBadge level={r.severity ?? r.suggested_severity} small />
-        <span className="tabular" style={{ font: `${sub.strong ? 600 : 400} 12px var(--font-body)`, color: sub.strong ? 'var(--warn-text)' : 'var(--text-muted)' }}>
-          {sub.text}
-        </span>
-      </div>
-      <div className="c-id">
-        <b>{ref(r)}</b>
-      </div>
-      <div className="c-desc">
-        <b>{r.need_label}</b>
-        <span>{r.details || 'No description given.'}</span>
-      </div>
-      <span className="c-num">{r.people}</span>
-      <div className="c-wait">
-        <b>{waiting(r.submitted_at)}</b>
-      </div>
-      {r.first_photo_id ? (
-        <div className="photo-box">
-          <AuthImage id={r.first_photo_id} alt={`Requester photo for ${ref(r)}`} />
-        </div>
+    <div className="box queue-map" aria-label="Map of open requests">
+      {data.points.length + data.teams.length > 0 ? (
+        <RequestMap data={data} />
       ) : (
-        <div className="photo-box none">No photo</div>
+        <div className="empty"><p>Requests appear on this map once people share where they are.</p></div>
       )}
     </div>
+  )
+}
+
+function Row({ r }: { r: QueueRow }) {
+  const note = severityNote(r)
+  const level = levelOf(r)
+  return (
+    <Link className="qrow" to={`/review/${r.id}`} data-id={r.id}>
+      <Shield level={level} size={44} suggested={r.severity == null} />
+      <div className="what">
+        <b>{needIn(r.need_label, r.town)}</b>
+        <p>{r.details || 'No description given.'}</p>
+        <div className="tags">
+          <span className="meta">
+            {ref(r)}, {level ? `${r.severity == null ? 'suggested ' : ''}${SEVERITY_NAMES[level].toLowerCase()}` : 'not rated'}{note.override ? `, ${note.override}` : ''}
+          </span>
+          {r.assigned_team && <Tag tone="info">{r.assigned_team}{r.stage === 'help_on_the_way' ? `, ${STAGE_NAMES[r.stage].toLowerCase()}` : ''}</Tag>}
+          {r.possible_duplicate_of && <Tag tone="alert">May be a duplicate of {r.possible_duplicate_of}</Tag>}
+        </div>
+      </div>
+      <div className="wait">
+        <b>{waiting(r.submitted_at)}</b>
+        <span className="meta">{people(r.people)}</span>
+      </div>
+      {r.first_photo_id ? (
+        <span className="photo-box"><AuthImage id={r.first_photo_id} alt={`Photo sent with ${ref(r)}`} /></span>
+      ) : (
+        <span className="no-photo" />
+      )}
+    </Link>
   )
 }
 
@@ -57,131 +77,119 @@ export function Queue() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const { setOpenCount } = useSession()
+  const wide = useWide()
   const tab = (params.get('tab') ?? 'severity') as (typeof TABS)[number]['id']
   const town = params.get('town') ?? ''
   const need = params.get('need') ?? ''
   const q = params.get('q') ?? ''
-  const [selected, setSelected] = useState(0)
+  const level = Number(params.get('level')) as Level | 0
+  const [typed, setTyped] = useState(q)
 
   const { data, error } = usePolling((signal) => api.queue({ tab, town, need, q }, signal), [tab, town, need, q])
+
+  const items = useMemo(() => (data?.items ?? []).filter((r) => !level || levelOf(r) === level), [data, level])
 
   useEffect(() => {
     if (!data) return
     setOpenCount(data.total_open)
-    rememberQueue(data.items.map((i) => i.id), params.toString())
-    setSelected((s) => Math.min(s, Math.max(0, data.items.length - 1)))
-  }, [data, setOpenCount, params])
+    rememberQueue(items.map((i) => i.id), params.toString())
+  }, [data, items, setOpenCount, params])
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
     else next.delete(key)
     setParams(next, { replace: true })
-    setSelected(0)
   }
 
-  const items = data?.items ?? []
-  const current = items[selected]
+  // Search a moment after typing stops.
+  useEffect(() => {
+    if (typed === q) return
+    const t = setTimeout(() => set('q', typed.trim()), 300)
+    return () => clearTimeout(t)
+  }, [typed]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtered = Boolean(town || need || q)
-  const title = data ? `All Requests: ${data.total_open} open` : 'All Requests'
-  const showEmptyFrame = data && data.total_open === 0 && !filtered
+  const clear = () => {
+    setTyped('')
+    setParams(tab === 'severity' ? {} : { tab }, { replace: true })
+  }
+  const filtered = Boolean(town || need || q || level)
+  const allClear = data && data.total_open === 0 && !filtered
 
   return (
-    <Shell title={title}>
-      {showEmptyFrame ? (
-        <>
+    <Shell title="Sorting queue">
+      <div className={`queue-split${wide ? '' : ' single'}`}>
+        <div className="queue-col">
           <div className="page-head">
             <div className="titles">
-              <h1 className="h1">{title}</h1>
-            </div>
-          </div>
-          <div className="box" style={{ padding: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
-            <p style={{ margin: 0, font: '400 15px/1.45 var(--font-body)', color: 'var(--text-ink)' }}>
-              Every request has been assigned or resolved. New requests appear here on their own.
-            </p>
-            <div style={{ display: 'flex', gap: 10, flex: 'none' }}>
-              <button className="btn secondary" onClick={() => navigate('/coverage')}>
-                <MapIcon size={18} aria-hidden="true" />
-                Coverage map
-              </button>
-              <button className="btn secondary" onClick={() => navigate('/operations')}>
-                <Activity size={18} aria-hidden="true" />
-                Operations
-              </button>
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="page-head">
-            <div className="titles">
-              <h1 className="h1">{title}</h1>
+              <h1 className="h1">{data ? `${data.total_open} open ${data.total_open === 1 ? 'request' : 'requests'}` : 'Open requests'}</h1>
               {error && data && <span className="meta">Reconnecting…</span>}
             </div>
-            {current && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <button className="btn" onClick={() => navigate(`/review/${current.id}`)}>
-                  Review {ref(current)}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {TABS.map((t) => (
-              <button key={t.id} className="chip" aria-pressed={tab === t.id} onClick={() => set('tab', t.id === 'severity' ? '' : t.id)}>
-                {t.label}
-              </button>
-            ))}
-            {filtered && (
-              <button className="text-link" style={{ marginLeft: 8 }} onClick={() => setParams(tab === 'severity' ? {} : { tab }, { replace: true })}>
-                Showing {[town, NEEDS.find((n) => n.value === need)?.label, q && `“${q}”`].filter(Boolean).join(', ')} only. Show all
-              </button>
-            )}
+            {items[0] && <button className="btn review-next" onClick={() => navigate(`/review/${items[0].id}`)}>Review {ref(items[0])}</button>}
           </div>
 
           {error && !data && <div className="banner warn">{error}</div>}
           {!data && !error && <p className="meta">Loading requests…</p>}
 
-          {data && (
-            <div className="table" role="table" aria-label="Requests">
-              <div className="thead qgrid" role="row">
-                <span>Severity</span>
-                <span>Request</span>
-                <span>Description</span>
-                <span style={{ textAlign: 'right' }}>People</span>
-                <span style={{ textAlign: 'right' }}>Waiting</span>
-                <span>Photo</span>
+          {allClear ? (
+            <div className="box empty">
+              <h2 className="h2">Nobody is waiting</h2>
+              <p>New requests appear here on their own. To try it, send one from the Get help page.</p>
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <Link className="btn" to="/get-help">Open Get help</Link>
+                <Link className="btn secondary" to="/operations">See operations</Link>
               </div>
-              {items.map((r, i) => (
-                <Row key={r.id} r={r} selected={i === selected} onOpen={() => navigate(`/review/${r.id}`)} />
-              ))}
-              {items.length === 0 && (
-                <div style={{ padding: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-                  <span style={{ color: 'var(--text-ink)' }}>
-                    {filtered
-                      ? 'Nothing matches these filters.'
-                      : tab === 'new'
-                        ? 'Every open request has been opened by a coordinator.'
-                        : 'Every open request has a team.'}
-                  </span>
-                  {filtered && (
-                    <button
-                      className="btn secondary"
-                      onClick={() => {
-                        setParams(tab === 'severity' ? {} : { tab }, { replace: true })
-                      }}
-                    >
-                      Clear filters
-                    </button>
+            </div>
+          ) : (
+            data && (
+              <>
+                <div className="lanes" role="group" aria-label="Filter by severity">
+                  {LEVELS.map((l) => {
+                    const n = data.items.filter((r) => levelOf(r) === l).length
+                    return (
+                      <button key={l} className={`lane${n ? '' : ' zero'}`} aria-pressed={level === l} onClick={() => set('level', level === l ? '' : String(l))}>
+                        <Shield level={l} size={40} />
+                        <div><b>{n}</b><span>{SEVERITY_NAMES[l]}</span></div>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className="row">
+                  <label className="search">
+                    <Search size={18} aria-hidden="true" />
+                    <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, street or AF number" aria-label="Search requests" />
+                  </label>
+                  {TABS.map((t) => (
+                    <button key={t.id} className="chip" aria-pressed={tab === t.id} onClick={() => set('tab', t.id === 'severity' ? '' : t.id)}>{t.label}</button>
+                  ))}
+                </div>
+                {filtered && (
+                  <div className="row">
+                    <span className="meta">
+                      Showing {[level && `S${level}`, town, NEEDS.find((n) => n.value === need)?.label, q && `“${q}”`].filter(Boolean).join(', ')} only.
+                    </span>
+                    <button className="text-link" onClick={clear}>Show all</button>
+                  </div>
+                )}
+
+                <div className="box qlist">
+                  {items.map((r) => <Row key={r.id} r={r} />)}
+                  {items.length === 0 && (
+                    <div className="empty">
+                      <p>
+                        {filtered ? 'Nothing matches these filters.' : tab === 'new' ? 'Every open request has been opened by a coordinator.' : 'Every open request has a team.'}
+                      </p>
+                      {filtered && <button className="btn secondary" onClick={clear}>Show all</button>}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
+              </>
+            )
           )}
-        </>
-      )}
+        </div>
+        {wide && <SideMap />}
+      </div>
     </Shell>
   )
 }

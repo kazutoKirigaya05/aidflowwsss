@@ -4,19 +4,22 @@
 // stages as a coordinator works it on the dashboard.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet'
-import { Logo } from '../components/ui'
+import { MapContainer, Marker, useMap, useMapEvents } from 'react-leaflet'
+import { Camera, CircleHelp, HeartPulse, House, LocateFixed, Phone, TreeDeciduous, Utensils, Waves } from 'lucide-react'
+import { BaseMap } from '../components/RequestMap'
+import { Confirm, Logo, Shield } from '../components/ui'
+import type { Level } from '../api'
 import { pinIcon } from '../map'
 
 const TOKEN_KEY = 'aidflow.requester-token'
 
 const NEEDS = [
-  { id: 'water_rescue', label: 'Water rescue' },
-  { id: 'medical', label: 'Medical' },
-  { id: 'shelter', label: 'Shelter' },
-  { id: 'food_and_water', label: 'Food and water' },
-  { id: 'debris', label: 'Debris cleanup' },
-  { id: 'other', label: 'Something else' },
+  { id: 'water_rescue', label: 'Water rescue', icon: Waves },
+  { id: 'medical', label: 'Medical help', icon: HeartPulse },
+  { id: 'shelter', label: 'A place to stay', icon: House },
+  { id: 'food_and_water', label: 'Food and water', icon: Utensils },
+  { id: 'debris', label: 'Debris cleanup', icon: TreeDeciduous },
+  { id: 'other', label: 'Something else', icon: CircleHelp },
 ] as const
 
 const STAGES = [
@@ -27,7 +30,7 @@ const STAGES = [
 ]
 
 const SEVERITY_TEXT: Record<number, string> = {
-  1: 'Critical: you are at the top of the list',
+  1: 'Critical, top of the list',
   2: 'High priority',
   3: 'Moderate priority',
   4: 'Lower priority',
@@ -103,6 +106,23 @@ async function requester<T>(method: string, path: string, body?: unknown, raw?: 
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
 }
 
+// Phone photos can be 10 MB and HEIC. Sends a JPEG of at most 2048 px, which
+// uploads on a weak signal and is a format the photo model can read.
+async function shrink(file: File): Promise<Blob> {
+  try {
+    const image = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    const scale = Math.min(1, 2048 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(image.width * scale)
+    canvas.height = Math.round(image.height * scale)
+    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85))
+    return blob ?? file
+  } catch {
+    return file
+  }
+}
+
 // Moves the map when the pin is set from outside it (GPS or address search).
 function FollowPin({ at }: { at: [number, number] | null }) {
   const map = useMap()
@@ -128,18 +148,15 @@ function LocationPicker({
   center: [number, number]
 }) {
   return (
-    <div className="mini-map" style={{ height: 240, boxShadow: '0 0 0 1.5px var(--slate-900)' }}>
+    <div className="mini-map" style={{ height: 240 }}>
       <MapContainer center={at ?? center} zoom={at ? 15 : 10} style={{ height: '100%' }} scrollWheelZoom={false}>
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <BaseMap />
         <ClickToPin onPick={onPick} />
         <FollowPin at={at} />
         {at && (
           <Marker
             position={at}
-            icon={pinIcon('#D9572B')}
+            icon={pinIcon()}
             draggable
             eventHandlers={{
               dragend: (e) => {
@@ -161,60 +178,43 @@ function StatusView({ request, onCancel, onNew }: { request: MyRequest; onCancel
   const open = !request.is_cancelled && request.stage !== 'done'
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div>
-        <span className="caption">Your request</span>
-        <h1 className="h1" style={{ margin: '4px 0 0' }}>{request.reference ?? 'Sending…'}</h1>
-      </div>
-
       {request.is_cancelled ? (
-        <div className="banner warn">You cancelled this request.</div>
-      ) : request.severity ? (
-        <div className={`sev s${request.severity}`} style={{ alignSelf: 'flex-start', height: 36, padding: '0 14px', fontSize: 14 }}>
-          <b>S{request.severity}</b>&nbsp;{SEVERITY_TEXT[request.severity]}
-        </div>
+        <>
+          <h1 className="h1">You cancelled {request.reference}</h1>
+        </>
       ) : (
-        <p style={{ margin: 0, color: 'var(--text-body)' }}>A coordinator hasn’t rated your request yet. This page updates by itself.</p>
+        <div className="sign">
+          <h1>{current >= 0 ? STAGES[current].label : 'Sending…'}</h1>
+          <p>
+            {current >= 0 ? STAGES[current].text : ''}
+            {current > 0 && current < 3 && request.team_distance_miles != null ? ` They are about ${request.team_distance_miles.toFixed(1)} miles away.` : ''}
+          </p>
+          <p>Your request number is <b>{request.reference}</b>.</p>
+        </div>
       )}
 
-      <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
-        {STAGES.map((s, i) => {
-          const reached = i <= current
-          const now = i === current
-          return (
-            <li key={s.id} style={{ display: 'flex', gap: 14, minHeight: 64 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                <span
-                  style={{
-                    width: 22, height: 22, flex: 'none', borderRadius: '50%',
-                    background: reached ? (now ? 'var(--accent)' : 'var(--slate-900)') : '#fff',
-                    boxShadow: reached ? 'none' : 'inset 0 0 0 2px var(--line-strong)',
-                  }}
-                />
-                {i < STAGES.length - 1 && (
-                  <span style={{ width: 2, flex: 1, background: i < current ? 'var(--slate-900)' : 'var(--line-strong)' }} />
-                )}
-              </div>
-              <div style={{ paddingBottom: 16 }}>
-                <div style={{ font: `${now ? 700 : 600} 16px var(--font-body)`, color: reached ? 'var(--text-ink)' : 'var(--text-muted)' }}>
-                  {s.label}
-                  {reached && request.stage_timestamps[s.id] && (
-                    <span style={{ fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 }}>{when(request.stage_timestamps[s.id])}</span>
-                  )}
-                </div>
-                {now && <div style={{ color: 'var(--text-body)', marginTop: 2 }}>{s.text}</div>}
-                {now && s.id !== 'received' && request.team_distance_miles != null && (
-                  <div style={{ color: 'var(--text-body)', marginTop: 2 }}>
-                    The team is about {request.team_distance_miles.toFixed(1)} miles away.
-                  </div>
-                )}
-              </div>
+      {!request.is_cancelled && (request.severity ? (
+        <div className="row" style={{ flexWrap: 'nowrap', color: 'var(--text-ink)', fontWeight: 600 }}>
+          <Shield level={request.severity as Level} size={40} />
+          {SEVERITY_TEXT[request.severity]}
+        </div>
+      ) : (
+        <p style={{ margin: 0 }}>A coordinator hasn’t rated your request yet. This page updates by itself.</p>
+      ))}
+
+      {!request.is_cancelled && (
+        <ol className="progress">
+          {STAGES.map((s, i) => (
+            <li key={s.id} className={i < current ? 'past' : i === current ? 'now' : undefined} aria-current={i === current ? 'step' : undefined}>
+              <b>{s.label}</b>
+              {i <= current && request.stage_timestamps[s.id] && <> <span className="meta">{when(request.stage_timestamps[s.id])}</span></>}
             </li>
-          )
-        })}
-      </ol>
+          ))}
+        </ol>
+      )}
 
       <div className="box" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span>
+        <span style={{ color: 'var(--text-ink)' }}>
           <b>{NEEDS.find((n) => n.id === request.need)?.label ?? request.need}</b>, {request.people_count}{' '}
           {request.people_count === 1 ? 'person' : 'people'}
         </span>
@@ -224,8 +224,6 @@ function StatusView({ request, onCancel, onNew }: { request: MyRequest; onCancel
           {request.photos.length} {request.photos.length === 1 ? 'photo' : 'photos'}
         </span>
       </div>
-
-      <p style={{ margin: 0, color: 'var(--text-body)' }}>If anyone is in immediate danger, call 911.</p>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         {open && (
@@ -258,6 +256,7 @@ export function GetHelp() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const [cancelling, setCancelling] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -294,6 +293,10 @@ export function GetHelp() {
   const useMyLocation = () => {
     if (!navigator.geolocation) {
       setLocating('This browser can’t share its location. Tap the map where you are instead.')
+      return
+    }
+    if (!window.isSecureContext) {
+      setLocating('Phones only share location with secure (https) sites, and this test address isn’t one. Tap the map where you are instead.')
       return
     }
     setLocating('Finding you…')
@@ -350,7 +353,7 @@ export function GetHelp() {
       })
       if (photo) {
         try {
-          await requester('POST', `/v1/requests/${created.id}/photos`, undefined, photo)
+          await requester('POST', `/v1/requests/${created.id}/photos`, undefined, await shrink(photo))
         } catch (err) {
           setError(`Your request was sent, but the photo wasn’t: ${(err as Error).message}`)
         }
@@ -365,7 +368,7 @@ export function GetHelp() {
   }
 
   const cancel = async (id: string) => {
-    if (!window.confirm('Cancel this request? Volunteers will stop working on it.')) return
+    setCancelling(null)
     try {
       await requester('POST', `/v1/requests/${id}/cancel`)
       await load()
@@ -378,18 +381,16 @@ export function GetHelp() {
   const area = [39.97, -86.06] as [number, number]
 
   return (
-    <div style={{ minHeight: '100%', background: 'var(--ground)' }}>
-      <header style={{ background: 'var(--slate-900)', padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Logo onDark markSize={26} />
-        <span style={{ color: 'var(--text-on-dark-muted)', font: '400 13px var(--font-body)', textAlign: 'right' }}>
-          {operation ? `${operation.name}${operation.area ? `, ${operation.area}` : ''}` : ''}
-        </span>
+    <div className="help">
+      <header className="help-head">
+        <Logo onDark markSize={28} />
+        <span>{operation ? <><b>{operation.name}</b><br />{operation.area}</> : 'Disaster relief'}</span>
       </header>
-      <main style={{ maxWidth: 520, margin: '0 auto', padding: '28px 20px 64px', background: '#fff', minHeight: 'calc(100vh - 58px)' }}>
+      <main>
         {mine && mine.length > 1 && showing !== 'new' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
             {mine.map((r) => (
-              <button key={r.id} className="chip small" aria-pressed={r.id === showing} onClick={() => setShowing(r.id)}>
+              <button key={r.id} className="chip" aria-pressed={r.id === showing} onClick={() => setShowing(r.id)}>
                 {r.reference}
               </button>
             ))}
@@ -399,40 +400,51 @@ export function GetHelp() {
         {showing === null && <p className="meta">Loading…</p>}
 
         {current && (
-          <StatusView request={current} onCancel={() => void cancel(current.id)} onNew={resetForm} />
+          <StatusView request={current} onCancel={() => setCancelling(current.id)} onNew={resetForm} />
         )}
 
         {showing === 'new' && (
-          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          <form onSubmit={submit}>
             <div>
-              <h1 className="h1" style={{ margin: 0 }}>Get help</h1>
-              <p style={{ margin: '6px 0 0', color: 'var(--text-body)' }}>
-                Tell volunteers what you need and where you are. If anyone is in immediate danger, call 911 first.
-              </p>
+              <h1 className="h1" style={{ fontSize: 34 }}>Get help</h1>
+              <p style={{ margin: '6px 0 14px' }}>Tell volunteers what you need and where you are.</p>
+              <a className="btn full" href="tel:911" style={{ background: 'var(--sev-1)' }}>
+                <Phone size={20} aria-hidden="true" />In danger right now? Call 911
+              </a>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ font: '600 14px var(--font-body)', color: 'var(--text-ink)' }}>What do you need?</span>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                {NEEDS.map((n) => (
-                  <button key={n.id} type="button" className="offer" aria-pressed={need === n.id} onClick={() => setNeed(n.id)}>
-                    {n.label}
+            <fieldset>
+              <legend className="q" style={{ marginBottom: 10 }}>What do you need?</legend>
+              <div className="needs">
+                {NEEDS.map(({ id, label, icon: Icon }) => (
+                  <button key={id} type="button" className="need" aria-pressed={need === id} onClick={() => setNeed(id)}>
+                    <Icon size={28} aria-hidden="true" />{label}
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
-            <label className="sq">
-              <span>How many people need help?</span>
-              <input type="number" min={1} max={500} inputMode="numeric" value={people}
-                onChange={(e) => setPeople(Math.min(500, Math.max(1, Number(e.target.value) || 1)))} />
-            </label>
+            <fieldset>
+              <legend className="q" style={{ marginBottom: 10 }}>How many people need help?</legend>
+              <div className="stepper">
+                <button type="button" className="btn secondary" aria-label="One fewer" disabled={people <= 1} onClick={() => setPeople((n) => Math.max(1, n - 1))}>−</button>
+                <input type="number" min={1} max={500} inputMode="numeric" aria-label="People" value={people}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setPeople(Math.min(500, Math.max(1, Number(e.target.value) || 1)))} />
+                <button type="button" className="btn secondary" aria-label="One more" onClick={() => setPeople((n) => Math.min(500, n + 1))}>+</button>
+              </div>
+            </fieldset>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <span style={{ font: '600 14px var(--font-body)', color: 'var(--text-ink)' }}>Where are you?</span>
+            <fieldset>
+              <legend className="q" style={{ marginBottom: 10 }}>Where are you?</legend>
               <button type="button" className="btn secondary" onClick={useMyLocation}>
-                Use my current location
+                <LocateFixed size={20} aria-hidden="true" />Use my current location
               </button>
+              {locating && <p style={{ margin: 0, color: 'var(--text-ink)' }} role="status">{locating}</p>}
+              <LocationPicker at={at} onPick={setAt} center={area} />
+              <p className="meta" style={{ margin: 0 }}>
+                {at ? 'Pin set. Drag it or tap the map to move it.' : 'Or tap the map to drop a pin where you are.'}
+              </p>
               <div className="grid2">
                 <label className="sq">
                   <span>Street address</span>
@@ -446,63 +458,56 @@ export function GetHelp() {
               <button type="button" className="text-link" style={{ alignSelf: 'flex-start' }} onClick={() => void findAddress()}>
                 Find this address on the map
               </button>
-              {locating && <p className="meta" style={{ margin: 0 }}>{locating}</p>}
-              <LocationPicker at={at} onPick={setAt} center={area} />
-              <p className="meta" style={{ margin: 0 }}>
-                {at ? 'Pin set. Drag it or tap the map to move it.' : 'Tap the map where you are to drop a pin.'}
-              </p>
-            </div>
+            </fieldset>
 
-            <label className="sq">
-              <span>What’s happening?</span>
+            <label className="sq" style={{ gap: 10 }}>
+              <span className="q">What’s happening?</span>
               <textarea rows={4} value={details} onChange={(e) => setDetails(e.target.value)} maxLength={4000}
-                placeholder="For example: water is rising, someone is hurt, we have kids or older people with us." />
+                placeholder="Water is rising, someone is hurt, we have kids or older people with us" />
             </label>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ font: '600 14px var(--font-body)', color: 'var(--text-ink)' }}>Photo of the damage (optional)</span>
-              <input ref={fileInput} type="file" accept="image/*" capture="environment" hidden
+            <fieldset>
+              <legend className="q" style={{ marginBottom: 10 }}>Add a photo if it’s safe</legend>
+              <input ref={fileInput} type="file" accept="image/*" hidden aria-label="Photo of the damage"
                 onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
               {preview ? (
-                <div style={{ position: 'relative' }}>
-                  <img src={preview} alt="Your photo" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', display: 'block' }} />
-                  <button type="button" className="btn quiet" style={{ marginTop: 8 }} onClick={() => setPhoto(null)}>
-                    Remove photo
-                  </button>
-                </div>
+                <>
+                  <img src={preview} alt="The photo you chose" style={{ width: '100%', maxHeight: 280, objectFit: 'cover', display: 'block', borderRadius: 10 }} />
+                  <button type="button" className="btn quiet" onClick={() => { setPhoto(null); if (fileInput.current) fileInput.current.value = '' }}>Remove photo</button>
+                </>
               ) : (
                 <button type="button" className="btn secondary" onClick={() => fileInput.current?.click()}>
-                  Add a photo
+                  <Camera size={20} aria-hidden="true" />Take or choose a photo
                 </button>
               )}
-              <p className="meta" style={{ margin: 0 }}>A photo helps volunteers see how bad the damage is.</p>
-            </div>
+            </fieldset>
 
-            <label className="sq">
-              <span>Phone number</span>
+            <label className="sq" style={{ gap: 10 }}>
+              <span className="q">Phone number</span>
               <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+              <span className="meta" style={{ fontWeight: 400 }}>So the team can call you.</span>
             </label>
 
-            {error && <p className="error-text" role="alert">{error}</p>}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-              <button className="btn" type="submit" disabled={busy} style={{ flex: 1 }}>
-                {busy ? 'Sending…' : 'Send request'}
-              </button>
-              {mine && mine.length > 0 && (
-                <button type="button" className="text-link" onClick={() => setShowing(mine[0].id)}>
-                  Back to my request
-                </button>
-              )}
+            {mine && mine.length > 0 && (
+              <button type="button" className="text-link" onClick={() => setShowing(mine[0].id)}>Back to my request</button>
+            )}
+            <div className="send">
+              {error && <p className="error-text" role="alert">{error}</p>}
+              <button className="btn big full" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
             </div>
           </form>
         )}
 
         {showing !== 'new' && error && <p className="error-text" role="alert" style={{ marginTop: 16 }}>{error}</p>}
 
-        <p className="meta" style={{ marginTop: 40 }}>
+        <p style={{ margin: '24px 0 0' }}>
           <Link className="text-link" to="/">Coordinator sign in</Link>
         </p>
       </main>
+      {cancelling && (
+        <Confirm title="Cancel this request?" text="Volunteers will stop working on it." action="Cancel my request"
+          onYes={() => void cancel(cancelling)} onClose={() => setCancelling(null)} />
+      )}
     </div>
   )
 }

@@ -38,4 +38,11 @@ if [ -d "$DASH" ]; then
   fi
 fi
 
+IP=$(.venv/bin/python -c 'from app.routes.dashboard import lan_address; print(lan_address() or "")' 2>/dev/null || true)
+echo ""
+echo "AidFlow is starting."
+echo "  On this computer:      http://localhost:${PORT:-8000}"
+[ -n "$IP" ] && echo "  On a phone, same Wi-Fi: http://$IP:${PORT:-8000}/get-help"
+echo ""
+
 exec .venv/bin/uvicorn app.main:app --host "${HOST:-0.0.0.0}" --port "${PORT:-8000}" "$@"

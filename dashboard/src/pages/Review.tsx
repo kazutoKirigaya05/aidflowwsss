@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { MapContainer, Marker, TileLayer } from 'react-leaflet'
+import { MapContainer, Marker } from 'react-leaflet'
 import { Image as ImageIcon, Maximize2 } from 'lucide-react'
 import { api, type Level, type RequestDetail, type Stage, type Team } from '../api'
+import { BaseMap } from '../components/RequestMap'
 import { Shell } from '../components/Shell'
-import { AuthImage, Field, Lightbox, Modal, SeverityBadge, Tag, Toast } from '../components/ui'
-import { STAGE_NAMES, SEVERITY_NAMES, people, ref, telHref, waiting } from '../format'
+import { AuthImage, Field, Lightbox, Modal, SeverityBadge, Shield, Tag, Toast } from '../components/ui'
+import { STAGE_NAMES, SEVERITY_NAMES, needIn, people, ref, telHref, waiting } from '../format'
 import { pinIcon } from '../map'
 import { recalledQueue } from '../queueMemory'
 import { usePolling } from '../session'
@@ -24,12 +25,12 @@ export function ReviewNext() {
       .catch(() => setEmpty(true))
   }, [navigate])
   return (
-    <Shell title="Request Review">
-      <h1 className="h1">Request Review</h1>
+    <Shell title="Review next">
+      <h1 className="h1">Review next</h1>
       {empty ? (
-        <div className="box" style={{ padding: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
-          <p style={{ margin: 0, color: 'var(--text-ink)' }}>Nothing is waiting for review. New requests appear in the Sorting Queue on their own.</p>
-          <button className="btn secondary" onClick={() => navigate('/queue')}>Sorting Queue</button>
+        <div className="box empty">
+          <p>Nothing is waiting for review. New requests appear in the queue on their own.</p>
+          <button className="btn secondary" onClick={() => navigate('/queue')}>Open the queue</button>
         </div>
       ) : (
         <p className="meta">Finding the next request…</p>
@@ -112,10 +113,10 @@ function AssignModal({
       onClose={onClose}
       head={
         <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, font: '400 14px var(--font-body)', color: 'var(--text-body)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-body)' }}>
             <SeverityBadge level={severity} small />
             <span>
-              {[request.need_label, people(request.people), request.street].filter(Boolean).join(', ')}
+              {[needIn(request.need_label, ''), people(request.people), request.street].filter(Boolean).join(', ')}
             </span>
           </div>
           <Steps stage={request.stage} />
@@ -128,21 +129,21 @@ function AssignModal({
         </>
       }
     >
-      <div style={{ padding: '16px 24px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div className="modal-pad">
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="chip small" aria-pressed={availableOnly} onClick={() => setAvailableOnly((v) => !v)}>Available Now</button>
-          <button className="chip small" aria-pressed={nearest} onClick={() => setNearest((v) => !v)}>Nearest First</button>
+          <button className="chip" aria-pressed={availableOnly} onClick={() => setAvailableOnly((v) => !v)}>Available now</button>
+          <button className="chip" aria-pressed={nearest} onClick={() => setNearest((v) => !v)}>Nearest first</button>
         </div>
       </div>
-      <div style={{ padding: '0 24px', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-pad">
         {!teams && !error && <p className="meta">Loading teams…</p>}
         {teams && shown.length === 0 && (
-          <div style={{ padding: '16px 0', boxShadow: 'inset 0 -1px 0 #000', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+          <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
             <span style={{ color: 'var(--text-ink)' }}>
-              {teams.length === 0 ? 'No teams yet. Add the field teams you can send on Assign Teams.' : 'Every team is booked or off duty right now.'}
+              {teams.length === 0 ? 'No teams yet. Add the field teams you can send on the Teams page.' : 'Every team is booked or off duty right now.'}
             </span>
             <span style={{ display: 'flex', gap: 16 }}>
-              <Link className="text-link" to="/teams">Assign Teams</Link>
+              <Link className="text-link" to="/teams">Open Teams</Link>
               <button className="text-link" disabled={busy !== null} onClick={() => void pick(null)}>
                 {busy === 'none' ? 'Saving…' : `Save S${severity} without a team`}
               </button>
@@ -156,16 +157,16 @@ function AssignModal({
           return (
             <div key={t.id} className="team-row">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ font: '600 15px var(--font-body)', color: ink }}>{t.name}</span>
+                <div className="row" style={{ gap: '4px 8px' }}>
+                  <span style={{ font: '700 17px var(--font-display)', color: ink }}>{t.name}</span>
                   {t === recommended && nearest && t.distance_miles != null && <Tag>Nearest available</Tag>}
                 </div>
+                <span className="tabular" style={{ color: ink }}>{meta}</span>
                 <span className="meta">
                   {t.lead_name ? `Lead: ${t.lead_name}` : 'No lead on file'}
                   {booked ? ', all members on calls' : ''}
                 </span>
               </div>
-              <span className="tabular" style={{ font: '400 14px var(--font-body)', color: ink, textAlign: 'right' }}>{meta}</span>
               <button
                 className={`btn full${t === recommended ? '' : ' secondary'}`}
                 disabled={booked || busy !== null}
@@ -199,13 +200,13 @@ function DuplicateModal({ request, onClose, onDone }: { request: RequestDetail; 
   }
   return (
     <Modal
-      label={`Mark ${ref(request)} as Duplicate`}
+      label={`Mark ${ref(request)} as a duplicate`}
       onClose={onClose}
       foot={
         <>
           <button className="btn quiet" onClick={onClose}>Cancel</button>
           <button className="btn" disabled={busy || !of.trim()} onClick={() => void save()}>
-            {busy ? 'Saving…' : 'Mark as Duplicate'}
+            {busy ? 'Saving…' : 'Mark as duplicate'}
           </button>
         </>
       }
@@ -314,8 +315,8 @@ export function Review() {
 
   if (!request) {
     return (
-      <Shell title="Request Review">
-        <div className="crumbs"><Link to={backTo}>Sorting Queue</Link></div>
+      <Shell title="Review">
+        <div className="crumbs"><Link to={backTo}>Back to the queue</Link></div>
         {error ? <div className="banner warn">{error}</div> : <p className="meta">Loading the request…</p>}
       </Shell>
     )
@@ -346,26 +347,26 @@ export function Review() {
 
   let primary = ''
   if (selected != null) {
-    if (isOverride) primary = `Override to S${selected}`
+    if (isOverride) primary = `Change to S${selected}`
     else if (suggested != null && selected === suggested) primary = `Confirm S${selected}`
     else primary = `Rate S${selected}`
-    if (needsTeam) primary += ' and Assign'
+    if (needsTeam) primary += ' and assign'
   }
 
   const photo = request.photos[photoIndex] ?? request.photos[0]
   const address = [request.street, request.town].filter(Boolean).join(', ')
 
   return (
-    <Shell title={ref(request)}>
+    <Shell title={ref(request)} hasAction={canAct}>
       <div className="review-sev" style={{ display: 'contents' }}>
       <div className="page-head">
         <div className="titles" style={{ gap: 6 }}>
           <div className="crumbs">
-            <Link to={backTo}>Sorting Queue</Link>
+            <Link to={backTo}>Back to the queue</Link>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <h1 className="h1">{ref(request)}</h1>
-            <SeverityBadge level={request.severity ?? request.suggested_severity} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px 18px', flexWrap: 'wrap' }}>
+            <h1 className="h1">{needIn(request.need_label, request.town)}</h1>
+            <SeverityBadge level={request.severity ?? request.suggested_severity} suggested={request.severity == null} />
           </div>
         </div>
       </div>
@@ -381,44 +382,14 @@ export function Review() {
       {request.is_cancelled && <div className="banner">The requester cancelled this request.</div>}
 
       <div className="review-grid">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-          <div className="photo-panel">
-            {photo ? (
-              <AuthImage id={photo.id} alt={`Requester photo ${photoIndex + 1}`} />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                <ImageIcon size={32} aria-hidden="true" />
-                <span className="caption" style={{ color: 'var(--text-muted)' }}>No photo sent</span>
-              </div>
-            )}
-            {photo && (
-              <>
-                <div className="corner">
-                  {request.photos.length > 1 && (
-                    <>
-                      <button className="btn secondary" disabled={photoIndex === 0} onClick={() => setPhotoIndex((i) => i - 1)}>Previous</button>
-                      <button className="btn secondary" disabled={photoIndex >= request.photos.length - 1} onClick={() => setPhotoIndex((i) => i + 1)}>Next</button>
-                    </>
-                  )}
-                  <button className="btn secondary" onClick={() => setFullSize(photo.id)}>
-                    <Maximize2 size={18} aria-hidden="true" />
-                    View full size
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
+        <div className="review-left">
           <div className="box pad detail-grid">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span className="caption">Description</span>
-                <p style={{ margin: 0, font: '400 15px/1.45 var(--font-body)', color: 'var(--text-ink)', textWrap: 'pretty' }}>
-                  {request.details ? `“${request.details}”` : <span className="muted">They didn't write a description.</span>}
-                </p>
-              </div>
+              <p className="said">
+                {request.details ? `“${request.details}”` : <span className="muted">They didn't write a description.</span>}
+              </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px 24px' }}>
-                <KV k="Need type"><span>{request.need_label}</span></KV>
+                <KV k="Request"><span>{ref(request)}</span></KV>
                 <KV k="People"><span>{request.people}</span></KV>
                 <KV k="Submitted"><span>{waiting(request.submitted_at) === 'Just now' ? 'Just now' : `${waiting(request.submitted_at)} ago`}</span></KV>
                 <KV k="Contact">
@@ -442,8 +413,8 @@ export function Review() {
                 <div className="mini-map" role="img" aria-label={`Map of ${address || 'the requester location'}`}>
                   <MapContainer center={[request.latitude, request.longitude]} zoom={16} style={{ height: '100%' }} zoomControl={false}
                     attributionControl={false} dragging={false} scrollWheelZoom={false} doubleClickZoom={false}>
-                    <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                    <Marker position={[request.latitude, request.longitude]} icon={pinIcon('#D9572B')} />
+                    <BaseMap />
+                    <Marker position={[request.latitude, request.longitude]} icon={pinIcon()} />
                   </MapContainer>
                 </div>
               ) : (
@@ -451,41 +422,70 @@ export function Review() {
               )}
             </div>
           </div>
+
+          <div className={`photo-panel${photo ? '' : ' none'}`}>
+            {photo ? (
+              <AuthImage id={photo.id} alt={`Requester photo ${photoIndex + 1}`} />
+            ) : (
+              <div className="row">
+                <ImageIcon size={24} aria-hidden="true" />
+                <span>No photo sent</span>
+              </div>
+            )}
+            {photo && (
+              <>
+                <div className="corner">
+                  {request.photos.length > 1 && (
+                    <>
+                      <button className="btn secondary" disabled={photoIndex === 0} onClick={() => setPhotoIndex((i) => i - 1)}>Previous</button>
+                      <button className="btn secondary" disabled={photoIndex >= request.photos.length - 1} onClick={() => setPhotoIndex((i) => i + 1)}>Next</button>
+                    </>
+                  )}
+                  <button className="btn secondary" onClick={() => setFullSize(photo.id)}>
+                    <Maximize2 size={18} aria-hidden="true" />
+                    View full size
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {request.timeline.length > 0 && (
+            <div className="box pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <h2 className="h3">History</h2>
+              <ol className="timeline">
+                {request.timeline.map((t, i) => (
+                  <li key={`${t.at}-${i}`}>
+                    <span className="meta tabular">{new Date(t.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                    <span>{t.summary}{t.by ? `, by ${t.by}` : ''}{t.reason ? <span className="meta" style={{ display: 'block' }}>{t.reason}</span> : null}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         </div>
 
-        <aside className="box pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
-            <h2 className="h2">{fromModel ? 'Model suggests' : suggested != null ? 'Rules suggest' : 'Severity'}</h2>
-          </div>
+        <aside className="box pad decide">
+          <h2 className="h2">How urgent is this?</h2>
           <div className="tiles" role="radiogroup" aria-label="Severity">
             {([1, 2, 3, 4] as Level[]).map((l) => (
-              <button
-                key={l}
-                className={`tile s${l}`}
-                role="radio"
-                aria-checked={selected === l}
-                aria-label={`S${l} ${SEVERITY_NAMES[l]}${l === suggested ? ', suggested' : ''}`}
-                disabled={closed}
-                onClick={() => setChosen(l)}
-              >
-                <span>
-                  <b>S{l}</b>
-                  {SEVERITY_NAMES[l]}
-                </span>
-                <small>{l === suggested ? (fromModel ? 'Model pick' : 'Suggested') : ''}</small>
+              <button key={l} className="tile" role="radio" aria-checked={selected === l} disabled={closed} onClick={() => setChosen(l)}
+                aria-label={`S${l} ${SEVERITY_NAMES[l]}${l === suggested ? ', suggested' : ''}`}>
+                <Shield level={l} size={38} />
+                <span><b>{SEVERITY_NAMES[l]}</b>{l === suggested && <small>Suggested</small>}</span>
               </button>
             ))}
           </div>
-          {suggested != null && request.suggestion_strength != null ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <span className="tabular" style={{ font: '600 14px var(--font-body)', color: 'var(--text-ink)' }}>
-                {fromModel ? 'Confidence' : 'Match strength'}: {request.suggestion_strength.toFixed(2)}
-              </span>
-            </div>
-          ) : null}
+          {suggested != null && request.suggestion_strength != null && (
+            <span className="meta tabular" style={{ color: 'var(--text-ink)' }}>
+              {fromModel
+                ? `Suggested from the photo${request.damage_label ? `: ${DAMAGE_NAMES[request.damage_label]}` : ''}, confidence ${request.suggestion_strength.toFixed(2)}.`
+                : `Suggested from the description, match strength ${request.suggestion_strength.toFixed(2)}.`}
+            </span>
+          )}
           {!fromModel && request.damage_label != null && (
             <span className="meta">
-              Photo model: {DAMAGE_NAMES[request.damage_label]}
+              The photo shows {DAMAGE_NAMES[request.damage_label]}
               {request.damage_confidence != null ? `, confidence ${request.damage_confidence.toFixed(2)}` : ''}. The description is more urgent, so it sets the level.
             </span>
           )}
@@ -494,7 +494,7 @@ export function Review() {
           )}
 
           {isOverride && !closed && (
-            <Field label="Override reason (required)" hint={`Logged with your name. Suggested S${suggested} ${SEVERITY_NAMES[suggested!]}.`}>
+            <Field label="Why change it? (required)" hint={`Logged with your name. Suggested S${suggested} ${SEVERITY_NAMES[suggested!]}.`}>
               <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
             </Field>
           )}
@@ -505,9 +505,9 @@ export function Review() {
               <Steps stage={request.stage} />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {request.stage === 'assigned' && (
-                  <button className="btn secondary" disabled={busy} onClick={() => void moveTo('help_on_the_way')}>Mark In Progress</button>
+                  <button className="btn" disabled={busy} onClick={() => void moveTo('help_on_the_way')}>Mark in progress</button>
                 )}
-                <button className="btn secondary" disabled={busy} onClick={() => void moveTo('done')}>Mark Resolved</button>
+                <button className="btn secondary" disabled={busy} onClick={() => void moveTo('done')}>Mark resolved</button>
                 <button className="text-link" disabled={busy} onClick={() => void moveTo('received')}>Unassign</button>
               </div>
             </div>
@@ -515,14 +515,16 @@ export function Review() {
 
           {actionError && <p className="error-text">{actionError}</p>}
 
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {canAct && (
-              <button className="btn full" disabled={primaryDisabled} onClick={() => void runPrimary()}>
-                {busy ? 'Saving…' : primary || 'Choose a severity'}
-              </button>
+              <div className="action-bar">
+                <button className="btn full big" disabled={primaryDisabled} onClick={() => void runPrimary()}>
+                  {busy ? 'Saving…' : primary || 'Choose a severity'}
+                </button>
+              </div>
             )}
             {!closed && (
-              <button className="btn secondary full" onClick={() => setModal('duplicate')}>Mark as Duplicate</button>
+              <button className="btn secondary full" onClick={() => setModal('duplicate')}>Mark as duplicate</button>
             )}
             {request.stage === 'done' && !request.is_cancelled && !request.duplicate_of && (
               <button className="btn secondary full" disabled={busy} onClick={() => void moveTo('help_on_the_way')}>Reopen</button>

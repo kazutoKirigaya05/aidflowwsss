@@ -157,7 +157,7 @@ export interface Operations {
   open: number
   by_severity: Record<'1' | '2' | '3' | '4' | 'unscored', number>
   by_town: Town[]
-  oldest: { id: string; reference: string | null; need_label: string; town: string; severity: Level | null; submitted_at: string }[]
+  oldest: { id: string; reference: string | null; need_label: string; town: string; severity: Level | null; rated: boolean; submitted_at: string }[]
   log: { at: string; request_id: string; reference: string | null; decision: string; by: string; reason: string }[]
 }
 
@@ -274,6 +274,8 @@ export const api = {
   coordinators: () => call<Coordinator[]>('GET', `${D}/coordinators`),
   addCoordinator: (b: { full_name: string; email: string; password: string }) =>
     call<Coordinator>('POST', `${D}/coordinators`, b),
+
+  phoneLink: () => call<{ url: string | null }>('GET', `${D}/phone-link`),
 
   event: () => call<{ event: Event | null; coordinators: string[] }>('GET', `${D}/event`),
   saveEvent: (b: { name: string; area: string; request_link: string; is_active: boolean }) =>
