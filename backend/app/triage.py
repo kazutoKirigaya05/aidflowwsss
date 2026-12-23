@@ -183,9 +183,15 @@ def apply_suggestion(request: AidRequest) -> Suggestion:
     elif rules.found:
         reasons.append(rules.reasons)
     request.suggested_severity = level
-    request.suggestion_strength = photo.damage_confidence
     request.suggestion_reasons = " ".join(reasons)
-    request.suggestion_source = "model"
+    if rules.level is not None and rules.level < image_level:
+        # The description set this level, not the photo, so the photo's
+        # confidence (in less damage) mustn't be shown as confidence in it.
+        request.suggestion_source = "rules"
+        request.suggestion_strength = rules.strength
+    else:
+        request.suggestion_source = "model"
+        request.suggestion_strength = photo.damage_confidence
     return rules
 
 

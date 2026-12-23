@@ -12,6 +12,8 @@ import { usePolling } from '../session'
 
 const STAGES: Stage[] = ['received', 'assigned', 'help_on_the_way', 'done']
 
+const DAMAGE_NAMES = { little_or_none: 'little or no damage', mild: 'mild damage', severe: 'severe damage' } as const
+
 export function ReviewNext() {
   const navigate = useNavigate()
   const [empty, setEmpty] = useState(false)
@@ -481,7 +483,13 @@ export function Review() {
               </span>
             </div>
           ) : null}
-          {!fromModel && request.photos.length > 0 && modelNote && (
+          {!fromModel && request.damage_label != null && (
+            <span className="meta">
+              Photo model: {DAMAGE_NAMES[request.damage_label]}
+              {request.damage_confidence != null ? `, confidence ${request.damage_confidence.toFixed(2)}` : ''}. The description is more urgent, so it sets the level.
+            </span>
+          )}
+          {!fromModel && request.damage_label == null && request.photos.length > 0 && modelNote && (
             <span className="meta" style={{ color: 'var(--warn-text)' }}>{modelNote}</span>
           )}
 

@@ -106,6 +106,9 @@ def test_photo_and_words_combine(client, monkeypatch):
     client.post(f"/v1/requests/{c['id']}/photos", content=jpeg(), headers=app)
     dc = client.get(f"/v1/dashboard/requests/{c['id']}", headers=h).json()
     assert dc["suggested_severity"] == 1 and dc["damage_label"] == "little_or_none"
+    # The words set that level, so the photo's 0.9 isn't shown as confidence in it.
+    assert dc["suggestion_source"] == "rules" and dc["suggestion_strength"] != 0.9
+    assert dc["damage_confidence"] == 0.9
 
     # Removing the only photo falls back to the rules.
     photo = client.get(f"/v1/requests/{a['id']}", headers=app).json()["photos"][0]
