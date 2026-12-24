@@ -24,21 +24,22 @@ Tests: `.venv/bin/python -m pytest -q`
 ## The coordinator dashboard
 
 `dashboard/` is a Vite + React + TypeScript app styled with plain CSS
-(`src/index.css`). The frame is the blue of US roadside service signs, so warm
-colors always mean urgency. Severity is a county route marker: filled once a
+(`src/index.css`). The look comes from US road signs: a white frame, with at most
+one sign per screen holding the thing to act on. Blue is a service sign, orange
+a work-zone sign for a coverage gap, and a warm color always means urgency. Severity is a county route marker: filled once a
 coordinator has rated a request, outlined while it's only a suggestion. Phones
-get a tab bar at the bottom, tablets an icon rail.
+get a tab bar at the bottom; everything wider has the menu across the top.
 
 | Screen | Path |
 | --- | --- |
 | 01 Sign in, plus first-time setup and Forgot password | `/` |
-| 02, 03, 09, 10 Sorting Queue (empty state; 1024 px with menu drawer) | `/queue` |
+| 02, 03, 09, 10 Sorting Queue (empty state; map beside it from 1100 px) | `/queue` |
 | 04, 05 Request Review (override), 06 Assign Team | `/review/<id>` |
 | 07 Coverage Map | `/coverage` |
 | 08 Operations | `/operations` |
 | 11 Register a volunteer shelter (public) | `/register-shelter` |
 | Get help: the requester side in a browser (public) | `/get-help` |
-| Assign Teams (named in the sidebar, not drawn) | `/teams` |
+| Assign Teams (named in the menu, not drawn) | `/teams` |
 
 **First sign-in.** With no coordinators yet, the sign-in page becomes "Set up
 the dashboard" and asks for a name, email and password. For safety this only
@@ -104,7 +105,7 @@ needed). Each request with a location is a pin colored by severity: solid with
 its number once a coordinator has rated it, hollow and dashed while it's only a
 suggestion. Team bases are dark squares, and every coverage-gap town gets a
 dashed orange ring around its open requests. Click a pin for its details and
-"Open request". "Schematic" switches to the design's block view: one block per
+"Open request". "By town" switches to the design's block view: one block per
 town, coloured being worked / silent / coverage gap.
 
 **Get help (`/get-help`).** A public page that does what the iOS app does, so

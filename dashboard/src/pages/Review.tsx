@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MapContainer, Marker } from 'react-leaflet'
-import { Image as ImageIcon, Maximize2 } from 'lucide-react'
+import { Maximize2 } from 'lucide-react'
 import { api, type Level, type RequestDetail, type Stage, type Team } from '../api'
 import { BaseMap } from '../components/RequestMap'
 import { Shell } from '../components/Shell'
@@ -28,7 +28,7 @@ export function ReviewNext() {
     <Shell title="Review next">
       <h1 className="h1">Review next</h1>
       {empty ? (
-        <div className="box empty">
+        <div className="empty">
           <p>Nothing is waiting for review. New requests appear in the queue on their own.</p>
           <button className="btn secondary" onClick={() => navigate('/queue')}>Open the queue</button>
         </div>
@@ -358,7 +358,6 @@ export function Review() {
 
   return (
     <Shell title={ref(request)} hasAction={canAct}>
-      <div className="review-sev" style={{ display: 'contents' }}>
       <div className="page-head">
         <div className="titles" style={{ gap: 6 }}>
           <div className="crumbs">
@@ -383,31 +382,32 @@ export function Review() {
 
       <div className="review-grid">
         <div className="review-left">
-          <div className="box pad detail-grid">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <p className="said">
-                {request.details ? `“${request.details}”` : <span className="muted">They didn't write a description.</span>}
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px 24px' }}>
-                <KV k="Request"><span>{ref(request)}</span></KV>
-                <KV k="People"><span>{request.people}</span></KV>
-                <KV k="Submitted"><span>{waiting(request.submitted_at) === 'Just now' ? 'Just now' : `${waiting(request.submitted_at)} ago`}</span></KV>
-                <KV k="Contact">
-                  {request.contact_phone ? <a href={telHref(request.contact_phone)}>{request.contact_phone}</a> : <span>Not given</span>}
-                </KV>
-                <KV k="Requester">
-                  <span>{request.requester_name || (request.unverified ? 'No account, unverified' : 'No name given')}</span>
-                </KV>
-                <KV k="Status">
-                  <span>
-                    {request.is_cancelled ? 'Cancelled' : STAGE_NAMES[request.stage]}
-                    {request.assigned_team ? `, ${request.assigned_team}` : ''}
-                    {request.team_distance_miles != null ? `, ${request.team_distance_miles} mi` : ''}
-                  </span>
-                </KV>
-              </div>
+          <div className="case">
+            <p className="said">
+              {request.details ? `“${request.details}”` : <span className="muted">They didn't write a description.</span>}
+            </p>
+            <div className="facts">
+              <KV k="Request"><span>{ref(request)}</span></KV>
+              <KV k="People"><span>{request.people}</span></KV>
+              <KV k="Submitted"><span>{waiting(request.submitted_at) === 'Just now' ? 'Just now' : `${waiting(request.submitted_at)} ago`}</span></KV>
+              <KV k="Contact">
+                {request.contact_phone ? <a href={telHref(request.contact_phone)}>{request.contact_phone}</a> : <span>Not given</span>}
+              </KV>
+              <KV k="Requester">
+                <span>{request.requester_name || (request.unverified ? 'No account, unverified' : 'No name given')}</span>
+              </KV>
+              <KV k="Status">
+                <span>
+                  {request.is_cancelled ? 'Cancelled' : STAGE_NAMES[request.stage]}
+                  {request.assigned_team ? `, ${request.assigned_team}` : ''}
+                  {request.team_distance_miles != null ? `, ${request.team_distance_miles} mi` : ''}
+                </span>
+              </KV>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          </div>
+
+          <div className="evidence">
+            <div className="stack tight">
               <KV k="Address"><span>{address || 'Location only'}</span></KV>
               {request.latitude != null && request.longitude != null ? (
                 <div className="mini-map" role="img" aria-label={`Map of ${address || 'the requester location'}`}>
@@ -418,41 +418,38 @@ export function Review() {
                   </MapContainer>
                 </div>
               ) : (
-                <span className="meta">No map: the requester typed an address instead of sharing their location.</span>
+                <div className="no-media">No map: the requester typed an address instead of sharing their location.</div>
+              )}
+            </div>
+            <div className="stack tight">
+              <KV k="Photo">
+                <span>{photo ? (request.photos.length > 1 ? `${photoIndex + 1} of ${request.photos.length}` : 'Sent with the request') : 'None'}</span>
+              </KV>
+              {photo ? (
+                <div className="photo-panel">
+                  <AuthImage id={photo.id} alt={`Requester photo ${photoIndex + 1}`} />
+                  <div className="corner">
+                    {request.photos.length > 1 && (
+                      <>
+                        <button className="btn secondary" disabled={photoIndex === 0} onClick={() => setPhotoIndex((i) => i - 1)}>Previous</button>
+                        <button className="btn secondary" disabled={photoIndex >= request.photos.length - 1} onClick={() => setPhotoIndex((i) => i + 1)}>Next</button>
+                      </>
+                    )}
+                    <button className="btn secondary" onClick={() => setFullSize(photo.id)}>
+                      <Maximize2 size={18} aria-hidden="true" />
+                      View full size
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="no-media">No photo was sent with this request.</div>
               )}
             </div>
           </div>
 
-          <div className={`photo-panel${photo ? '' : ' none'}`}>
-            {photo ? (
-              <AuthImage id={photo.id} alt={`Requester photo ${photoIndex + 1}`} />
-            ) : (
-              <div className="row">
-                <ImageIcon size={24} aria-hidden="true" />
-                <span>No photo sent</span>
-              </div>
-            )}
-            {photo && (
-              <>
-                <div className="corner">
-                  {request.photos.length > 1 && (
-                    <>
-                      <button className="btn secondary" disabled={photoIndex === 0} onClick={() => setPhotoIndex((i) => i - 1)}>Previous</button>
-                      <button className="btn secondary" disabled={photoIndex >= request.photos.length - 1} onClick={() => setPhotoIndex((i) => i + 1)}>Next</button>
-                    </>
-                  )}
-                  <button className="btn secondary" onClick={() => setFullSize(photo.id)}>
-                    <Maximize2 size={18} aria-hidden="true" />
-                    View full size
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
           {request.timeline.length > 0 && (
-            <div className="box pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <h2 className="h3">History</h2>
+            <div className="stack">
+              <h2 className="h2">History</h2>
               <ol className="timeline">
                 {request.timeline.map((t, i) => (
                   <li key={`${t.at}-${i}`}>
@@ -465,8 +462,9 @@ export function Review() {
           )}
         </div>
 
-        <aside className="box pad decide">
-          <h2 className="h2">How urgent is this?</h2>
+        <aside className="decide">
+          <div className="sign">
+          <h2>How urgent is this?</h2>
           <div className="tiles" role="radiogroup" aria-label="Severity">
             {([1, 2, 3, 4] as Level[]).map((l) => (
               <button key={l} className="tile" role="radio" aria-checked={selected === l} disabled={closed} onClick={() => setChosen(l)}
@@ -475,6 +473,7 @@ export function Review() {
                 <span><b>{SEVERITY_NAMES[l]}</b>{l === suggested && <small>Suggested</small>}</span>
               </button>
             ))}
+          </div>
           </div>
           {suggested != null && request.suggestion_strength != null && (
             <span className="meta tabular" style={{ color: 'var(--text-ink)' }}>
@@ -541,7 +540,6 @@ export function Review() {
       )}
       {fullSize && <Lightbox id={fullSize} onClose={() => setFullSize(null)} />}
       {toast && <Toast message={toast} onDone={() => setToast(null)} />}
-      </div>
     </Shell>
   )
 }

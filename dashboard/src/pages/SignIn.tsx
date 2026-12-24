@@ -159,14 +159,13 @@ export function SignIn() {
             </button>
           )}
           {mode === 'signin' && (
-            <span style={{ display: 'flex', gap: '4px 24px', flexWrap: 'wrap', borderTop: '1px solid var(--line)', paddingTop: 16 }}>
-              <Link className="text-link" to="/get-help">
-                Need help? Send a request
-              </Link>
-              <Link className="text-link" to="/register-shelter">
-                Register a volunteer shelter
-              </Link>
-            </span>
+            <div className="public">
+              <h2 className="h3">Not a coordinator?</h2>
+              <div className="row">
+                <Link className="btn secondary" to="/get-help">Ask for help</Link>
+                <Link className="btn secondary" to="/register-shelter">Register a shelter</Link>
+              </div>
+            </div>
           )}
         </form>
       </div>
