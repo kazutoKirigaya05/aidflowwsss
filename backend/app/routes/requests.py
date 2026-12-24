@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import notify
 from .. import photos as storage
 from ..config import settings
 from ..db import get_db, utcnow
+from ..limits import limit
 from ..models import AidRequest, ReliefOperation, RequestEvent, RequestPhoto, User
 from ..schemas import OperationOut, PhotoOut, PhotoPatch, RequestIn, RequestOut, RequestPatch
 from ..security import current_user
@@ -22,6 +25,7 @@ from ..triage import apply_suggestion
 router = APIRouter(prefix="/v1", tags=["requests"])
 
 MAX_PHOTOS_PER_REQUEST = 10
+MAX_REQUESTS_PER_HOUR = 6
 
 
 def reference_for(seq: int) -> str:
@@ -52,6 +56,11 @@ def log_event(
     ))
 
 
+def alert_critical(background: BackgroundTasks, request: AidRequest) -> None:
+    need = request.need.replace("_", " ").capitalize()
+    background.add_task(notify.alert_critical, request.reference, need, request.town)
+
+
 @router.get("/operation", response_model=Optional[OperationOut])
 def operation(db: Session = Depends(get_db)) -> Optional[OperationOut]:
     op = db.scalar(
@@ -76,7 +85,8 @@ def list_requests(user: User = Depends(current_user), db: Session = Depends(get_
 
 @router.post("/requests", response_model=RequestOut, status_code=status.HTTP_201_CREATED)
 def create_request(
-    body: RequestIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+    body: RequestIn, http: Request, background: BackgroundTasks,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
 ) -> RequestOut:
     if not body.address.street.strip() and not body.address.locality.strip() and (
         body.latitude is None or body.longitude is None
@@ -85,6 +95,17 @@ def create_request(
             422, "Tell us where you are so volunteers can find you."
         )
     now = utcnow()
+    recent = db.scalar(select(func.count()).select_from(AidRequest).where(
+        AidRequest.user_id == user.id, AidRequest.submitted_at >= now - timedelta(hours=1)
+    ))
+    if recent >= MAX_REQUESTS_PER_HOUR:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"You've sent {recent} requests in the last hour, and coordinators can see them. "
+            "If you're in danger, call 911.",
+        )
+    limit(http, "request", "Too many requests have come from this connection in the last hour. "
+                           "Try again in a few minutes. If you're in danger, call 911.")
     request = AidRequest(
         user_id=user.id,
         need=body.need,
@@ -106,6 +127,8 @@ def create_request(
     log_event(db, request, "requester", "created", {"need": body.need})
     db.commit()
     db.refresh(request)
+    if request.suggested_severity == 1:
+        alert_critical(background, request)
     return request_out(request)
 
 
@@ -118,6 +141,7 @@ def get_request(request_id: str, user: User = Depends(current_user), db: Session
 def update_request(
     request_id: str,
     body: RequestPatch,
+    background: BackgroundTasks,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> RequestOut:
@@ -153,10 +177,13 @@ def update_request(
             request.street, request.locality = street, locality
 
     if changed:
+        before = request.suggested_severity
         apply_suggestion(request)
         log_event(db, request, "requester", "updated", changed)
         db.commit()
         db.refresh(request)
+        if request.suggested_severity == 1 and before != 1:
+            alert_critical(background, request)
     return request_out(request)
 
 
@@ -195,6 +222,8 @@ async def upload_photo(
     request = own_request(db, user, request_id)
     if len(request.photos) >= MAX_PHOTOS_PER_REQUEST:
         raise HTTPException(status.HTTP_409_CONFLICT, "That's the most photos one request can hold.")
+
+    limit(http, "photo", "Too many photos have come from this connection in the last hour. Try again later.")
 
     data = await http.body()
     if not data:

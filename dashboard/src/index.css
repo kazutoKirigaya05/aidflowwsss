@@ -167,6 +167,21 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--blue-600
 .map-pane > .empty { justify-content: center; }
 .map-key { flex: none; padding: 10px 16px; background: #fff; box-shadow: 0 -1px 0 var(--line); display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap; }
 
+/* A request that just came in: a small sign over whatever is on screen */
+.bell { flex: none; padding: 0 14px; font-size: 15px; }
+.bell.icon { padding: 0; }
+.bell[aria-pressed='true'] { color: var(--blue-700); }
+.arrivals { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1250; width: min(560px, calc(100vw - 24px)); display: grid; gap: 8px; }
+.arrival { display: flex; align-items: center; gap: 14px; padding: 14px 10px 14px 16px; border-radius: 12px; background: var(--blue-900); color: #fff; box-shadow: var(--shadow); animation: arrive .25s cubic-bezier(.2, .8, .3, 1); }
+.arrival > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.arrival b { font: 750 19px/1.2 var(--font-display); }
+.arrival span { font-size: 15px; line-height: 1.35; color: #e2eefb; }
+.arrival .close { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: none; color: #fff; cursor: pointer; }
+.arrival .close:hover { background: var(--blue-700); }
+.arrival :focus-visible { outline-color: #fff; }
+.arrival.lost { padding: 14px 16px; background: var(--work); color: var(--text-ink); font-weight: 600; }
+@keyframes arrive { from { transform: translateY(-120%); } }
+
 /* Queue */
 .queue-sign { padding: 24px 6px 6px; overflow: hidden; }
 .queue-sign-top { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 0 22px 22px; }
@@ -381,7 +396,7 @@ a.item:hover, button.item:hover { background: var(--blue-50); box-shadow: -10px 
   .help-sign p { font-size: 20px; }
   .help main { width: 100%; margin: 0; padding: 40px 40px 48px 48px; max-width: 700px; }
 }
-@media (max-width: 1259px) {
+@media (max-width: 1399px) {
   .nav a .long { display: none; }
   .nav a .short { display: inline; }
 }
@@ -393,6 +408,8 @@ a.item:hover, button.item:hover { background: var(--blue-50); box-shadow: -10px 
 }
 @media (max-width: 959px) {
   .topbar .brand .word, .topbar .phone-btn { display: none; }
+  .bell span { display: none; }
+  .bell { width: 46px; padding: 0; }
   .ops { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .review-grid { display: flex; flex-direction: column; align-items: stretch; gap: 28px; }
   .review-left { display: contents; }

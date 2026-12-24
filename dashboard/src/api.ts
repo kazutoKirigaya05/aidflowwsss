@@ -52,6 +52,14 @@ export interface QueueRow {
   opened: boolean
 }
 
+export interface Arrival {
+  id: string
+  reference: string | null
+  need_label: string
+  town: string
+  level: Level | null
+}
+
 export interface Queue {
   items: QueueRow[]
   total_open: number
@@ -268,13 +276,15 @@ export const api = {
     call<Session>('POST', `${D}/auth/setup`, b),
   login: (b: { email: string; password: string; remember: boolean }) => call<Session>('POST', `${D}/auth/login`, b),
   logout: () => call<void>('POST', `${D}/auth/logout`),
-  forgot: (email: string) => call<{ sent: boolean; dev_code: string | null }>('POST', `${D}/auth/forgot`, { email }),
+  forgot: (email: string) => call<{ sent: boolean; email_set_up: boolean }>('POST', `${D}/auth/forgot`, { email }),
   reset: (b: { email: string; code: string; password: string }) => call<Session>('POST', `${D}/auth/reset`, b),
   me: () => call<Coordinator>('GET', `${D}/me`),
   coordinators: () => call<Coordinator[]>('GET', `${D}/coordinators`),
   addCoordinator: (b: { full_name: string; email: string; password: string }) =>
     call<Coordinator>('POST', `${D}/coordinators`, b),
 
+  arrivals: (after: number | null) =>
+    call<{ latest: number; items: Arrival[] }>('GET', `${D}/arrivals${q({ after: after?.toString() })}`),
   phoneLink: () => call<{ url: string | null }>('GET', `${D}/phone-link`),
 
   event: () => call<{ event: Event | null; coordinators: string[] }>('GET', `${D}/event`),

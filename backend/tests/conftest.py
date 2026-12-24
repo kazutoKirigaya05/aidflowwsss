@@ -9,18 +9,25 @@ os.environ["AIDFLOW_PHOTO_DIR"] = f"{_tmp}/photos"
 os.environ["AIDFLOW_COORDINATOR_KEY"] = "test-coordinator-key"
 os.environ["AIDFLOW_SECRET"] = "test-secret"
 os.environ["AIDFLOW_DEV_MODE"] = "1"
-for key in ("TWILIO_ACCOUNT_SID", "SMTP_HOST"):
+for key in ("TWILIO_ACCOUNT_SID", "SMTP_HOST", "AIDFLOW_ALERT_PHONES", "AIDFLOW_ALERT_EMAILS"):
     os.environ.pop(key, None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.limits import window  # noqa: E402
 from app.main import app  # noqa: E402
 
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as c:
+    # A browser on the server's own computer, where dev mode shows codes.
+    with TestClient(app, client=("127.0.0.1", 50000)) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    window.reset()
 
 
 COORD = {"Authorization": "Bearer test-coordinator-key"}

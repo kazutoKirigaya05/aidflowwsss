@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Activity, ClipboardCheck, ListOrdered, Map as MapIcon, Smartphone, Users } from 'lucide-react'
+import { Activity, Bell, BellRing, ClipboardCheck, ListOrdered, Map as MapIcon, Smartphone, Users } from 'lucide-react'
 import { PhoneLink } from './PhoneLink'
+import { useAlerts } from '../alerts'
 import { api } from '../api'
 import { useSession } from '../session'
 import { day } from '../format'
@@ -140,6 +141,7 @@ function AddCoordinator({ onClose }: { onClose: () => void }) {
 
 function TopBar({ onEditEvent, onPhone }: { onEditEvent: () => void; onPhone: () => void }) {
   const { coordinator, event, onDuty, signOut } = useSession()
+  const alerts = useAlerts()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -170,6 +172,11 @@ function TopBar({ onEditEvent, onPhone }: { onEditEvent: () => void; onPhone: ()
       >
         <b>{event ? event.name : 'Set up the event'}</b>
         {event?.area && <span>{event.area}{event.is_active ? '' : ', ended'}</span>}
+      </button>
+      <button className={`btn quiet bell${alerts.on ? ' icon' : ''}`} aria-pressed={alerts.on} onClick={alerts.toggle}
+        title={alerts.on ? 'Alerts for new requests are on. Click to turn them off.' : 'Play a sound and show a notification when a request comes in'}
+        aria-label={alerts.on ? 'Alerts for new requests' : undefined}>
+        {alerts.on ? <BellRing size={20} aria-hidden="true" /> : <><Bell size={20} aria-hidden="true" /><span>Turn on alerts</span></>}
       </button>
       <button className="btn quiet icon phone-btn" onClick={onPhone} title="Open on a phone" aria-label="Open on a phone">
         <Smartphone size={20} aria-hidden="true" />

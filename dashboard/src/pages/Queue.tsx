@@ -95,8 +95,9 @@ export function Queue() {
     rememberQueue(items.map((i) => i.id), params.toString())
   }, [data, items, setOpenCount, params])
 
-  // "Not opened" is sorted newest first, so it stays one list.
-  const groups = tab === 'new' ? [{ name: 'Newest first', rows: items }] : [...LEVELS, null].map((l) => ({
+  // In the server's order: a request nobody could read yet comes after High,
+  // because it might be anything. "Not opened" is sorted newest first, so it stays one list.
+  const groups = tab === 'new' ? [{ name: 'Newest first', rows: items }] : ([1, 2, null, 3, 4] as const).map((l) => ({
     name: l ? SEVERITY_NAMES[l] : 'Not rated',
     rows: items.filter((r) => (levelOf(r) ?? null) === l),
   }))

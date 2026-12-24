@@ -13,3 +13,6 @@ AidFlow/
 AidFlow.xcodeproj/
 README.md
 build/
+
+# Production settings and secrets, written by deploy/setup.sh
+.env

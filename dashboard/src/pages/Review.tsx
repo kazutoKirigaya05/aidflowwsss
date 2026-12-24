@@ -488,6 +488,9 @@ export function Review() {
               {request.damage_confidence != null ? `, confidence ${request.damage_confidence.toFixed(2)}` : ''}. The description is more urgent, so it sets the level.
             </span>
           )}
+          {request.damage_label != null && (
+            <span className="meta">The photo model learned from storm and flood damage. Don’t rely on it for snow, ice or cold.</span>
+          )}
           {!fromModel && request.damage_label == null && request.photos.length > 0 && modelNote && (
             <span className="meta" style={{ color: 'var(--warn-text)' }}>{modelNote}</span>
           )}

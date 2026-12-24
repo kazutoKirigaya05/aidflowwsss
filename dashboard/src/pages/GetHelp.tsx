@@ -77,7 +77,10 @@ async function requester<T>(method: string, path: string, body?: unknown, raw?: 
   if (!memoryToken) memoryToken = readToken()
   if (!memoryToken) {
     const res = await fetch('/v1/auth/guest', { method: 'POST' })
-    if (!res.ok) throw new Error("Couldn't reach AidFlow. Check your connection and try again.")
+    if (!res.ok) {
+      const detail = res.status === 429 ? ((await res.json().catch(() => null)) as { detail?: string } | null)?.detail : null
+      throw new Error(detail ?? "Couldn't reach AidFlow. Check your connection and try again.")
+    }
     memoryToken = ((await res.json()) as { token: string }).token
     saveToken(memoryToken)
   }

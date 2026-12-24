@@ -13,8 +13,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .config import settings
-from .db import init_db
+from .config import DEFAULT_SECRET, settings
+from .db import SessionLocal, init_db
 from .routes import auth, coordinator, dashboard, me, requests
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -27,14 +27,28 @@ async def lifespan(_: FastAPI):
 
 
 def startup() -> None:
+    if not settings.dev_mode and settings.secret == DEFAULT_SECRET:
+        raise RuntimeError(
+            "Set AIDFLOW_SECRET to a long random string. It protects sign-in codes. "
+            "run.sh and deploy/setup.sh both do this for you."
+        )
     init_db()
+    from .triage import refresh_suggestions
+
+    with SessionLocal() as db:
+        refresh_suggestions(db)
     from .vision import load_in_background
 
     load_in_background()
     settings.photo_dir.mkdir(parents=True, exist_ok=True)
     log = logging.getLogger("aidflow")
     if settings.dev_mode:
-        log.warning("Dev mode: sign-in codes are returned in API responses. Never use this in production.")
+        log.warning("Dev mode: codes that can't be sent are written to this log. Never use this in production.")
+    else:
+        if not settings.email_configured:
+            log.warning("Email isn't set up (SMTP_*), so Forgot password and email sign-in codes can't be sent.")
+        if not settings.sms_configured:
+            log.warning("Texts aren't set up (TWILIO_*), so phone sign-in codes and updates can't be sent.")
     if not settings.coordinator_key:
         log.warning("AIDFLOW_COORDINATOR_KEY is not set, so the coordinator endpoints are locked.")
 

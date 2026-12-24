@@ -8,7 +8,7 @@ import re
 import secrets
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,19 @@ def issue_token(db: Session, user: User) -> str:
     token = secrets.token_urlsafe(32)
     db.add(AuthToken(user_id=user.id, token_hash=hash_token(token)))
     return token
+
+
+LOCAL_HOSTS = {"127.0.0.1", "::1"}
+# Headers a reverse proxy adds. A request carrying them came from elsewhere,
+# even though the proxy itself connects from this machine.
+PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
+
+
+def is_local(request: Request) -> bool:
+    """True only for a program on this computer: the socket's own address, not
+    anything a client could claim in a header."""
+    host = request.client.host if request.client else ""
+    return host in LOCAL_HOSTS and not any(h in request.headers for h in PROXY_HEADERS)
 
 
 # MARK: - Normalising contact details

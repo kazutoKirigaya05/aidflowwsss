@@ -1,0 +1,19 @@
+# HTTPS in front of the app. Caddy gets and renews the certificate itself, as
+# long as the domain points at this server and ports 80 and 443 are open.
+{$AIDFLOW_DOMAIN} {
+	encode zstd gzip
+	# The app takes photos up to 10 MB.
+	request_body {
+		max_size 11MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	# Caddy ignores any X-Forwarded-For a visitor sends and sets its own, so the
+	# app's per-address limits can't be dodged.
+	reverse_proxy app:8000
+}

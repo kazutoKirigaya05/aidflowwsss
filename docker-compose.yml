@@ -1,0 +1,78 @@
+# AidFlow on one server, with HTTPS and daily backups.
+# First time: ./deploy/setup.sh, then docker compose up -d --build
+# See "Hosting" in BACKEND.md.
+services:
+  app:
+    build:
+      context: .
+      args:
+        PHOTO_MODEL: ${PHOTO_MODEL:-0}
+    image: aidflow
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - data:/data
+      - ./backend/models:/srv/backend/models:ro
+    # No `ports`: only Caddy can reach it.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      AIDFLOW_DOMAIN: ${AIDFLOW_DOMAIN:?Run ./deploy/setup.sh first}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      - app
+
+  # A copy when it starts, then one a day. These are on the same server, so also
+  # turn on `offsite`: a backup on a lost server is lost with it.
+  backup:
+    image: aidflow
+    restart: unless-stopped
+    env_file: .env
+    healthcheck:
+      disable: true
+    command:
+      - sh
+      - -c
+      - |
+        trap 'exit 0' TERM
+        while :; do
+          python -m app.manage backup --to /backups --keep "$${BACKUPS_TO_KEEP:-14}" && wait=86400 || wait=600
+          sleep $$wait & wait $$!
+        done
+    volumes:
+      - data:/data
+      - backups:/backups
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # Copies the backups to storage elsewhere every hour. Set OFFSITE_PATH and the
+  # RCLONE_CONFIG_OFFSITE_* values in .env, then add COMPOSE_PROFILES=offsite.
+  offsite:
+    image: rclone/rclone:1
+    profiles: [offsite]
+    restart: unless-stopped
+    env_file: .env
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM
+        while :; do
+          rclone copy /backups "offsite:$${OFFSITE_PATH:?}" --exclude ".*" --exclude "*.part" && wait=3600 || wait=300
+          sleep $$wait & wait $$!
+        done
+    volumes:
+      - backups:/backups:ro
+
+volumes:
+  data:
+  backups:
+  caddy:

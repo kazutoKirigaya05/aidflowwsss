@@ -11,13 +11,14 @@ import logging
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import notify
 from ..config import settings
 from ..db import get_db, utcnow
+from ..limits import limit
 from ..models import AidRequest, AuthToken, OtpChallenge, User
 from ..schemas import (
     AppleSignInIn,
@@ -31,6 +32,7 @@ from ..security import (
     current_user,
     hash_code,
     hash_token,
+    is_local,
     issue_token,
     mask,
     new_code,
@@ -57,8 +59,12 @@ def normalize(channel: str, destination: str) -> str:
 
 
 @router.post("/start", response_model=AuthStartOut)
-def start(body: AuthStartIn, db: Session = Depends(get_db)) -> AuthStartOut:
+def start(body: AuthStartIn, http: Request, db: Session = Depends(get_db)) -> AuthStartOut:
     destination = normalize(body.channel, body.destination)
+    if body.channel == "phone" and not destination.startswith(tuple(settings.sms_country_codes)):
+        raise HTTPException(422, "We can't text that country. Use an email address, or ask for help without an account.")
+    limit(http, "code", "Too many codes requested from this connection. You can still ask for help without an "
+                        "account. If you're in danger, call 911.")
 
     window_start = utcnow() - timedelta(minutes=10)
     recent = db.scalar(
@@ -71,6 +77,18 @@ def start(body: AuthStartIn, db: Session = Depends(get_db)) -> AuthStartOut:
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many codes requested. Wait a few minutes and try again.",
         )
+
+    if body.channel == "phone" and settings.sms_configured:
+        today = db.scalar(
+            select(func.count()).select_from(OtpChallenge)
+            .where(OtpChallenge.channel == "phone", OtpChallenge.created_at >= utcnow() - timedelta(days=1))
+        )
+        if today >= settings.max_code_texts_per_day:
+            log.error("Sign-in texts are paused: %s already sent in 24 hours.", today)
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "We can't text codes right now. Use an email address, or ask for help without an account.",
+            )
 
     # A fixed code for one demo account, so a recording shows no code on
     # screen. Development servers only.
@@ -109,7 +127,9 @@ def start(body: AuthStartIn, db: Session = Depends(get_db)) -> AuthStartOut:
         challenge_id=challenge.id,
         channel=body.channel,
         sent_to=mask(body.channel, destination),
-        dev_code=code if (settings.dev_mode and not delivered) else None,
+        # Only to a program on this same computer, like the iOS simulator. A
+        # phone on the Wi-Fi has to be given the code from the server's log.
+        dev_code=code if (settings.dev_mode and not delivered and is_local(http)) else None,
     )
 
 
@@ -206,7 +226,9 @@ def verify(
 
 
 @router.post("/guest", response_model=SessionOut)
-def guest(db: Session = Depends(get_db)) -> SessionOut:
+def guest(http: Request, db: Session = Depends(get_db)) -> SessionOut:
+    limit(http, "guest", "Too many people have started from this connection in the last hour. "
+                         "Try again in a few minutes. If you're in danger, call 911.")
     user = User(kind="guest")
     db.add(user)
     db.flush()

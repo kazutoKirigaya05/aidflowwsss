@@ -10,7 +10,8 @@ type Row = RequestDetail & { mine: boolean }
 const ME = { id: 'c1', email: 'maya@example.org', full_name: 'Maya Torres', initials: 'MT' }
 const LABELS = { medical: 'Medical', water_rescue: 'Water Rescue', shelter: 'Shelter', food_and_water: 'Food and Water', debris: 'Debris', other: 'Other' }
 const BASE: Record<string, number | null> = { water_rescue: 2, medical: 2, shelter: 3, food_and_water: 3, debris: 4, other: null }
-const THREAT = [/chest pain/i, /not breathing/i, /can'?t breathe/i, /unconscious/i, /bleeding/i, /stroke/i, /seizure/i, /heart attack/i, /drowning/i, /trapped/i, /on (the|our|a) roof/i, /water (is )?(still )?rising/i, /insulin/i, /oxygen/i]
+const THREAT = [/chest pain/i, /not breathing/i, /can'?t breathe/i, /unconscious/i, /bleeding/i, /stroke/i, /seizure/i, /heart attack/i, /drowning/i, /trapped/i, /on (the|our|a) roof/i, /water (is )?(still )?rising/i, /insulin/i, /oxygen/i, /monoxide/i, /\bco (alarm|detector)/i, /gas (leak|smell)/i, /smells? (of |like )?gas\b/i, /(downed|live|fallen) (power )?(line|wire)/i, /power ?lines? (is |are )?down/i]
+const URGENT = [/\b(no|without) heat\b/i, /(furnace|heater|boiler).{0,20}(dead|out|broke|died|stopped|won.?t start)/i, /\b[0-5]?\d ?(degrees|°)/i, /\bfreezing\b/i, /(car|truck|van).{0,30}(stuck|off the road|ditch)/i]
 const VULNERABLE = [/elderly/i, /\bgrand(mother|father|ma|pa)\b/i, /\bbab(y|ies)\b/i, /\bkids?\b/i, /\bchild(ren)?\b/i, /wheelchair/i, /pregnan/i]
 
 let event: Event = { name: 'White River flood response', area: 'Hamilton County, IN', is_active: true, request_link: '', started_at: ago(300) }
@@ -26,6 +27,9 @@ function suggest(need: string, details: string, count: number) {
   let level = BASE[need] ?? null
   let hits = THREAT.filter((r) => r.test(details)).length
   if (hits) level = 1
+  const urgent = URGENT.filter((r) => r.test(details)).length
+  if (urgent) level = Math.min(level ?? 2, 2)
+  hits += urgent
   const weak = VULNERABLE.filter((r) => r.test(details)).length
   if (weak) level = Math.max(1, (level ?? 3) - 1)
   hits += weak
@@ -78,7 +82,7 @@ const log: Operations['log'] = []
 
 const isOpen = (r: Row) => !r.is_cancelled && r.stage !== 'done' && !r.duplicate_of
 const active = (r: Row) => isOpen(r) && r.stage !== 'received'
-const level = (r: Row) => r.severity ?? r.suggested_severity ?? 5
+const level = (r: Row) => r.severity ?? r.suggested_severity ?? 2.5
 const now = () => new Date().toISOString()
 
 function miles(aLat: number | null, aLon: number | null, bLat: number | null, bLon: number | null) {
@@ -129,8 +133,12 @@ function dashboard(method: string, path: string, params: URLSearchParams, b: any
   const [head, id, action] = path.split('/')
   if (head === 'setup') return { needs_setup: false, setup_allowed_here: false, event }
   if (head === 'auth') {
-    if (id === 'forgot') return { sent: true, dev_code: '000000' }
+    if (id === 'forgot') return { sent: true, email_set_up: true }
     return id === 'logout' ? null : { token: 'demo', expires_at: ago(-600), coordinator: ME }
+  }
+  if (head === 'arrivals') {
+    const after = params.get('after')
+    return { latest: next - 1, items: after == null ? [] : rows.filter((r) => isOpen(r) && Number(r.reference!.slice(3)) > Number(after)).map((r) => ({ id: r.id, reference: r.reference, need_label: r.need_label, town: r.town, level: r.severity ?? r.suggested_severity })) }
   }
   if (head === 'me') return ME
   if (head === 'phone-link') throw new Fail(400, "This is the preview. In the real app, a code to scan appears here.")
