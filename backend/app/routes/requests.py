@@ -7,13 +7,14 @@ from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import notify
 from .. import photos as storage
 from ..config import settings
-from ..db import get_db, utcnow
+from ..db import get_db, lock, utcnow
 from ..limits import limit
 from ..models import AidRequest, ReliefOperation, RequestEvent, RequestPhoto, User
 from ..schemas import OperationOut, PhotoOut, PhotoPatch, RequestIn, RequestOut, RequestPatch
@@ -58,7 +59,7 @@ def log_event(
 
 def alert_critical(background: BackgroundTasks, request: AidRequest) -> None:
     need = request.need.replace("_", " ").capitalize()
-    background.add_task(notify.alert_critical, request.reference, need, request.town)
+    notify.later(background, notify.alert_critical, request.reference, need, request.town)
 
 
 @router.get("/operation", response_model=Optional[OperationOut])
@@ -121,6 +122,9 @@ def create_request(
         submitted_at=now,
     )
     apply_suggestion(request)
+    # Numbers are handed out in the order requests are saved, so an alert
+    # watching for higher numbers can't miss one.
+    lock(db, 727102)
     db.add(request)
     db.flush()
     request.reference = reference_for(request.seq)
@@ -239,12 +243,14 @@ async def upload_photo(
                          warning_acknowledged=warning_acknowledged)
     db.add(photo)
     db.flush()
-    photo.storage_key = storage.save(request.id, photo.id, data, content_type)
+    photo.storage_key = await run_in_threadpool(storage.save, request.id, photo.id, data, content_type)
     log_event(db, request, "requester", "photo_added", {"photo_id": photo.id})
     request.updated_at = utcnow()
     db.commit()
-    # The damage model scores it after the response, so the app never waits.
-    background.add_task(score_photo, photo.id)
+    # The damage model scores it after the response, so the app never waits. It
+    # is too large to run on Vercel.
+    if not settings.serverless:
+        background.add_task(score_photo, photo.id)
     return photo_out(photo, f"/v1/requests/{request.id}/photos")
 
 

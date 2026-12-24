@@ -233,6 +233,10 @@ def test_critical_requests_text_whoever_is_on_call(client, monkeypatch):
 # MARK: - Backups
 
 
+sqlite_only = pytest.mark.skipif(not settings.database_url.startswith("sqlite"), reason="Postgres hosts do their own backups")
+
+
+@sqlite_only
 def test_backup_and_restore(client, tmp_path, monkeypatch):
     g = guest(client)
     before = client.post("/v1/requests", headers=g, json=REQUEST).json()["reference"]
@@ -255,6 +259,7 @@ def test_backup_and_restore(client, tmp_path, monkeypatch):
     assert aside.exists() and list(photos.rglob("*.png"))
 
 
+@sqlite_only
 def test_old_backups_are_dropped(client, tmp_path):
     for day in range(1, 5):
         (tmp_path / f"aidflow-2020010{day}T000000Z.sqlite3.gz").write_bytes(b"")

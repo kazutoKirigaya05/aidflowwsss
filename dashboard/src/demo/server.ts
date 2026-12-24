@@ -131,7 +131,7 @@ class Fail extends Error {
 
 function dashboard(method: string, path: string, params: URLSearchParams, b: any): unknown { // eslint-disable-line @typescript-eslint/no-explicit-any
   const [head, id, action] = path.split('/')
-  if (head === 'setup') return { needs_setup: false, setup_allowed_here: false, event }
+  if (head === 'setup') return { needs_setup: false, setup_allowed_here: false, setup_needs_code: false, event }
   if (head === 'auth') {
     if (id === 'forgot') return { sent: true, email_set_up: true }
     return id === 'logout' ? null : { token: 'demo', expires_at: ago(-600), coordinator: ME }

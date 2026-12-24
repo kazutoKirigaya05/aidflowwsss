@@ -1,0 +1,5 @@
+ml
+backend/data
+backend/models
+backend/tests
+.env

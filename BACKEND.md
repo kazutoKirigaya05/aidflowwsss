@@ -43,7 +43,8 @@ get a tab bar at the bottom; everything wider has the menu across the top.
 
 **First sign-in.** With no coordinators yet, the sign-in page becomes "Set up
 the dashboard" and asks for a name, email and password. For safety this only
-works from a browser on the computer running the server (http://localhost:8000):
+works from a browser on the computer running the server (http://localhost:8000),
+or with the setup code if `AIDFLOW_SETUP_CODE` is set:
 the server checks the connection's own address, and refuses requests that came
 through a proxy. Once the first account exists, setup closes for good and
 coordinators add each other from the menu under their name.
@@ -238,11 +239,53 @@ curl -H "Authorization: Bearer $(grep COORDINATOR_KEY backend/.env | cut -d= -f2
   over between versions.
 - Photos: `backend/data/photos/<request id>/`. The app resizes photos to at
   most 2048 px and sends them as JPEG.
-- **Postgres:** `pip install "psycopg[binary]"` and set
-  `DATABASE_URL=postgresql+psycopg://user:pass@host/aidflow`. Tables are
-  created on startup.
+- **Postgres:** set `DATABASE_URL=postgresql://user:pass@host/aidflow`. Tables
+  are created on startup. To run the tests on it, set
+  `AIDFLOW_TEST_DATABASE_URL` to an empty database.
+- **Supabase Storage:** set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` to keep
+  photos in a private bucket instead of on disk.
 
-## Hosting
+## Hosting on Vercel and Supabase
+
+Vercel serves the dashboard and runs the API; Supabase keeps the database and
+photos. `vercel.json` and `api/index.py` set it up.
+
+1. **Supabase:** make a project in the East US (North Virginia) region, close to
+   where the API runs. Save the database password.
+2. **Vercel:** import this repository. Leave the root directory and build
+   settings alone. Before deploying, add these environment variables:
+
+| Name | Value |
+| --- | --- |
+| `DATABASE_URL` | Supabase: Connect, Transaction pooler (port 6543), with the password filled in |
+| `SUPABASE_URL` | The project's address, `https://<ref>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | Supabase: Project Settings, API Keys, a secret key (`sb_secret_...`) |
+| `AIDFLOW_SETUP_CODE` | A long phrase you make up, to create the first coordinator |
+
+3. Deploy, open the address, and create the first coordinator with the setup
+   code. Then delete `AIDFLOW_SETUP_CODE`.
+
+Special characters in the database password have to be URL-encoded (`@` is
+`%40`), so letters and numbers are easiest. If something is missing, the sign-in
+page says what. The secret key can read everything: keep it in Vercel only.
+
+Tables and the private photo bucket are made on the first visit. Tables go in a
+schema called `aidflow`, not `public`, which Supabase can publish as a web API.
+Email, text and alert settings from `backend/.env.example` go in Vercel too.
+Without email, reset a password by running `app.manage reset-password` on your
+own computer with `DATABASE_URL` set to the same value.
+
+Before real emergencies depend on it:
+
+- **Supabase's free plan** pauses a project after about a week without use and
+  has no automatic backups. The paid plan fixes both. Its backups cover the
+  database, not the photos.
+- **Vercel's free plan** is for personal, non-commercial use and has a monthly
+  request limit. An open dashboard asks for updates every few seconds, so
+  several coordinators working all day can reach it.
+- The photo model is too large for Vercel, so suggestions use the text rules.
+
+## Hosting on your own server
 
 `docker-compose.yml` runs AidFlow on one Linux server: the app, Caddy (which
 gets and renews an HTTPS certificate by itself), and a daily backup. You need:

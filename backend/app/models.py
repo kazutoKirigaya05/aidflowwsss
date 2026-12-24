@@ -18,6 +18,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -86,8 +87,23 @@ class OtpChallenge(Base):
     consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class LimitEvent(Base):
+    """One counted event for app/limits.py, where memory doesn't last. The key
+    is hashed, so this isn't a log of who did what."""
+
+    __tablename__ = "limit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class AidRequest(Base):
     __tablename__ = "requests"
+    # Declared here as well as on the column: `duplicate_of_id` points at `id`,
+    # and Postgres needs the constraint to exist as the table is made.
+    __table_args__ = (UniqueConstraint("id"),)
 
     # `seq` gives each request a short, ordered number for its reference.
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

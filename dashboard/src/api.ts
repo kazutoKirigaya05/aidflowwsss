@@ -271,8 +271,8 @@ const q = (params: Record<string, string | undefined>) => {
 }
 
 export const api = {
-  setupState: () => call<{ needs_setup: boolean; setup_allowed_here: boolean; event: Event | null }>('GET', `${D}/setup`),
-  setup: (b: { full_name: string; email: string; password: string }) =>
+  setupState: () => call<{ needs_setup: boolean; setup_allowed_here: boolean; setup_needs_code: boolean; event: Event | null }>('GET', `${D}/setup`),
+  setup: (b: { full_name: string; email: string; password: string; setup_code: string }) =>
     call<Session>('POST', `${D}/auth/setup`, b),
   login: (b: { email: string; password: string; remember: boolean }) => call<Session>('POST', `${D}/auth/login`, b),
   logout: () => call<void>('POST', `${D}/auth/logout`),

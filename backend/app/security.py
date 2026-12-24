@@ -47,7 +47,7 @@ def is_local(request: Request) -> bool:
     """True only for a program on this computer: the socket's own address, not
     anything a client could claim in a header."""
     host = request.client.host if request.client else ""
-    return host in LOCAL_HOSTS and not any(h in request.headers for h in PROXY_HEADERS)
+    return not settings.serverless and host in LOCAL_HOSTS and not any(h in request.headers for h in PROXY_HEADERS)
 
 
 # MARK: - Normalising contact details

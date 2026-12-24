@@ -1,22 +1,31 @@
 """Limits on how often one person or address can do something.
 
-Counts are kept in memory, so they start again when the server does and only
-work with a single server process, which is how AidFlow runs. A whole shelter
+On one server, counts are kept in memory and start again when it does. On
+Vercel, where each request may reach a different copy of the app, they are kept
+in the database. A whole shelter
 can share one internet address, so the per-address limits are generous, and
 AIDFLOW_LIMIT_SCALE raises them all for a very large event.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
+import random
 import threading
 import time
 from collections import deque
-from typing import Deque, Dict, Tuple
+from datetime import timedelta
+from typing import Deque, Dict, Tuple, Union
 
 from fastapi import HTTPException, Request, status
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
 from .config import settings
+from .db import SessionLocal, lock, utcnow
+from .models import LimitEvent
 
 HOUR = 60 * 60
 
@@ -29,6 +38,7 @@ PER_ADDRESS: Dict[str, Tuple[int, int]] = {
     "forgot": (10, HOUR),
     "reset": (15, 15 * 60),
     "shelter": (10, HOUR),
+    "setup": (10, HOUR),
 }
 
 
@@ -92,7 +102,57 @@ class Window:
             self._expiry.clear()
 
 
-window = Window()
+class SharedWindow:
+    """The same counts, kept in the database so every copy of the app agrees."""
+
+    @staticmethod
+    def _hash(key: str) -> str:
+        return hmac.new(settings.secret.encode(), f"limit:{key}".encode(), hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _count(db: Session, key: str, seconds: float) -> int:
+        since = utcnow() - timedelta(seconds=seconds)
+        return db.scalar(select(func.count()).select_from(LimitEvent).where(
+            LimitEvent.key == key, LimitEvent.at > since)) or 0
+
+    @staticmethod
+    def _add(db: Session, key: str, seconds: float) -> None:
+        db.add(LimitEvent(key=key, expires_at=utcnow() + timedelta(seconds=seconds)))
+        if random.random() < 0.02:
+            db.execute(delete(LimitEvent).where(LimitEvent.expires_at < utcnow()))
+
+    def count(self, key: str, seconds: float) -> int:
+        with SessionLocal() as db:
+            return self._count(db, self._hash(key), seconds)
+
+    def add(self, key: str, seconds: float) -> None:
+        with SessionLocal() as db:
+            self._add(db, self._hash(key), seconds)
+            db.commit()
+
+    def take(self, key: str, limit: int, seconds: float) -> bool:
+        hashed = self._hash(key)
+        with SessionLocal() as db:
+            # Two at once would both see room for one more.
+            lock(db, int(hashed[:15], 16))
+            if self._count(db, hashed, seconds) >= limit:
+                return False
+            self._add(db, hashed, seconds)
+            db.commit()
+            return True
+
+    def clear(self, key: str) -> None:
+        with SessionLocal() as db:
+            db.execute(delete(LimitEvent).where(LimitEvent.key == self._hash(key)))
+            db.commit()
+
+    def reset(self) -> None:
+        with SessionLocal() as db:
+            db.execute(delete(LimitEvent))
+            db.commit()
+
+
+window: Union[Window, SharedWindow] = SharedWindow() if settings.serverless else Window()
 
 
 def address(request: Request) -> str:
@@ -100,6 +160,9 @@ def address(request: Request) -> str:
     one from a proxy it trusts. One home gets a whole IPv6 /64, so those count
     as one address."""
     host = request.client.host if request.client else ""
+    if settings.serverless:
+        # Vercel sets this itself and drops any value a visitor sends.
+        host = request.headers.get("x-vercel-forwarded-for", host).split(",")[0].strip()
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:

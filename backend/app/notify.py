@@ -17,6 +17,8 @@ import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 
+from fastapi import BackgroundTasks
+
 from .config import settings
 from .limits import window
 
@@ -102,3 +104,12 @@ def alert_critical(reference: str, need: str, town: str) -> None:
         send_sms(phone, text)
     for email in settings.alert_emails:
         send_email(email, f"{reference} looks critical", text)
+
+
+def later(background: BackgroundTasks, send: Callable[..., object], *args: object) -> None:
+    """Runs `send` after the response, or before it on Vercel, where a function
+    may stop as soon as it has answered."""
+    if settings.serverless:
+        send(*args)
+    else:
+        background.add_task(send, *args)
