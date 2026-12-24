@@ -1,5 +1,5 @@
 ml
 backend/data
-backend/models
+backend/models/*.pth
 backend/tests
 .env

@@ -6,6 +6,7 @@
     .venv/bin/python -m app.manage backup --to backups [--keep 14]
     .venv/bin/python -m app.manage restore backups/aidflow-....sqlite3.gz
     .venv/bin/python -m app.manage rescore-photos [--all]
+    .venv/bin/python -m app.manage convert-model resnet50_medic.pth
 
 create-coordinator and reset-password ask for the password without echoing it.
 check says what still needs setting up before launch, and sends a test message
@@ -120,6 +121,8 @@ def main() -> int:
     bk.add_argument("--keep", type=int, default=14, help="How many database copies to keep.")
     rt = sub.add_parser("restore", help="Put a backup in place. Stop the server first.")
     rt.add_argument("file", type=Path)
+    cm = sub.add_parser("convert-model", help="Make the small photo model that fits on Vercel.")
+    cm.add_argument("file", type=Path, help="Your trained resnet50_medic.pth")
     rs = sub.add_parser("rescore-photos", help="Score photos with the damage model.")
     rs.add_argument("--all", action="store_true", help="Rescore every photo, not just unscored ones.")
     args = parser.parse_args()
@@ -127,6 +130,13 @@ def main() -> int:
         return create_coordinator(args.email, args.name)
     if args.command == "reset-password":
         return reset_password(args.email)
+    if args.command == "convert-model":
+        from .convert_model import convert
+        from .vision import ONNX_PATH
+
+        worst = convert(args.file, ONNX_PATH)
+        print(f"Wrote {ONNX_PATH}. Answers match the original to within {worst:.2%}.")
+        return 0
     if args.command == "check":
         return check(args.email, args.phone)
     if args.command in ("backup", "restore"):

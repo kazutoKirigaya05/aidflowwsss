@@ -76,6 +76,45 @@ def test_half_precision_weights_load(client, random_weights, tmp_path, model_at)
     assert p is not None and p.label in vision.LABELS
 
 
+@pytest.fixture(scope="module")
+def small_model(random_weights, tmp_path_factory):
+    pytest.importorskip("onnxscript")
+    pytest.importorskip("onnxruntime")
+    from app.convert_model import convert
+
+    path = tmp_path_factory.mktemp("onnx") / "resnet50_medic.onnx"
+    assert convert(random_weights, path) < 0.01
+    return path
+
+
+def test_small_model_agrees_with_the_original(random_weights, small_model, model_at):
+    assert small_model.stat().st_size < 50_000_000
+    photos = [jpeg(), jpeg((250, 20, 20)), jpeg((5, 5, 5))]
+    model_at(random_weights)
+    full = [vision.damage_model.predict(p) for p in photos]
+    model_at(small_model)
+    small = [vision.damage_model.predict(p) for p in photos]
+    for a, b in zip(full, small):
+        assert a.label == b.label and "onnx" in b.version
+        assert all(abs(a.probabilities[k] - b.probabilities[k]) < 0.01 for k in vision.LABELS)
+
+
+def test_photos_are_scored_during_upload_when_hosted(client, small_model, model_at, monkeypatch):
+    from app.config import settings
+    from app.routes import requests
+
+    monkeypatch.setattr(settings, "serverless", True)
+    h = auth(client.post("/v1/auth/guest").json()["token"])
+    rid = client.post("/v1/requests", headers=h, json=REQUEST).json()["id"]
+    model_at(small_model)
+    assert client.post(f"/v1/requests/{rid}/photos", content=jpeg(), headers=h).status_code == 201
+    detail = client.get(f"/v1/dashboard/requests/{rid}", headers=coordinator(client)).json()
+    assert detail["photos"][0]["damage_label"] in vision.LABELS
+    # A failing model never costs someone their photo.
+    monkeypatch.setattr(requests, "score_photo", lambda _: 1 / 0)
+    assert client.post(f"/v1/requests/{rid}/photos", content=jpeg(), headers=h).status_code == 201
+
+
 def fake_prediction(monkeypatch, label, confidence=0.8):
     probs = {k: (confidence if k == label else (1 - confidence) / 2) for k in vision.LABELS}
     monkeypatch.setattr(vision.damage_model, "predict",

@@ -283,7 +283,12 @@ Before real emergencies depend on it:
 - **Vercel's free plan** is for personal, non-commercial use and has a monthly
   request limit. An open dashboard asks for updates every few seconds, so
   several coordinators working all day can reach it.
-- The photo model is too large for Vercel, so suggestions use the text rules.
+- The full photo model is too large for Vercel, so a smaller copy with the same
+  answers runs there. On your computer, install `torch torchvision onnx
+  onnxruntime onnxscript`, run `python -m app.manage convert-model
+  resnet50_medic.pth` from `backend/`, and commit the
+  `backend/models/resnet50_medic.onnx` it writes. Without that file,
+  suggestions use the text rules. In a public repository, anyone can download it.
 
 ## Hosting on your own server
 
