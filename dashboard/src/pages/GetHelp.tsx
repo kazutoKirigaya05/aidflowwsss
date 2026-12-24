@@ -77,7 +77,10 @@ async function requester<T>(method: string, path: string, body?: unknown, raw?: 
   if (!memoryToken) memoryToken = readToken()
   if (!memoryToken) {
     const res = await fetch('/v1/auth/guest', { method: 'POST' })
-    if (!res.ok) throw new Error("Couldn't reach AidFlow. Check your connection and try again.")
+    if (!res.ok) {
+      const detail = res.status === 429 ? ((await res.json().catch(() => null)) as { detail?: string } | null)?.detail : null
+      throw new Error(detail ?? "Couldn't reach AidFlow. Check your connection and try again.")
+    }
     memoryToken = ((await res.json()) as { token: string }).token
     saveToken(memoryToken)
   }
@@ -177,22 +180,7 @@ function StatusView({ request, onCancel, onNew }: { request: MyRequest; onCancel
     iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
   const open = !request.is_cancelled && request.stage !== 'done'
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {request.is_cancelled ? (
-        <>
-          <h1 className="h1">You cancelled {request.reference}</h1>
-        </>
-      ) : (
-        <div className="sign">
-          <h1>{current >= 0 ? STAGES[current].label : 'Sending…'}</h1>
-          <p>
-            {current >= 0 ? STAGES[current].text : ''}
-            {current > 0 && current < 3 && request.team_distance_miles != null ? ` They are about ${request.team_distance_miles.toFixed(1)} miles away.` : ''}
-          </p>
-          <p>Your request number is <b>{request.reference}</b>.</p>
-        </div>
-      )}
-
+    <div className="stack">
       {!request.is_cancelled && (request.severity ? (
         <div className="row" style={{ flexWrap: 'nowrap', color: 'var(--text-ink)', fontWeight: 600 }}>
           <Shield level={request.severity as Level} size={40} />
@@ -213,16 +201,17 @@ function StatusView({ request, onCancel, onNew }: { request: MyRequest; onCancel
         </ol>
       )}
 
-      <div className="box" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="sent">
+        <h2 className="h3">What you sent</h2>
         <span style={{ color: 'var(--text-ink)' }}>
           <b>{NEEDS.find((n) => n.id === request.need)?.label ?? request.need}</b>, {request.people_count}{' '}
           {request.people_count === 1 ? 'person' : 'people'}
         </span>
         <span>{[request.address.street, request.address.locality].filter(Boolean).join(', ') || 'Location from map'}</span>
         {request.details && <span style={{ color: 'var(--text-body)' }}>“{request.details}”</span>}
-        <span style={{ color: 'var(--text-muted)' }}>
-          {request.photos.length} {request.photos.length === 1 ? 'photo' : 'photos'}
-        </span>
+        {request.photos.length > 0 && (
+          <span className="meta">{request.photos.length} {request.photos.length === 1 ? 'photo' : 'photos'}</span>
+        )}
       </div>
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -236,6 +225,38 @@ function StatusView({ request, onCancel, onNew }: { request: MyRequest; onCancel
         </button>
       </div>
     </div>
+  )
+}
+
+// The sign at the top says where things stand: what this page is for, or what
+// is happening with the request you sent.
+function HelpSign({ request, operation }: { request?: MyRequest; operation: { name: string; area: string } | null }) {
+  const stage = request ? STAGES.find((s) => s.id === request.stage) : undefined
+  const near = request && (request.stage === 'assigned' || request.stage === 'help_on_the_way') && request.team_distance_miles != null
+  return (
+    <header className="sign help-sign">
+      <Logo onDark markSize={28} />
+      <div role={request ? 'status' : undefined}>
+        {!request ? (
+          <>
+            <h1>Get help</h1>
+            <p>Tell volunteers what you need and where you are.</p>
+          </>
+        ) : request.is_cancelled ? (
+          <>
+            <h1>Request cancelled</h1>
+            <p>You cancelled <b>{request.reference}</b>. Nobody is working on it.</p>
+          </>
+        ) : (
+          <>
+            <h1>{stage?.label ?? 'Sending…'}</h1>
+            <p>{stage?.text}{near ? ` They are about ${request.team_distance_miles!.toFixed(1)} miles away.` : ''}</p>
+            <p>Your request number is <b>{request.reference}</b>.</p>
+          </>
+        )}
+      </div>
+      <p className="where">{operation ? <><b>{operation.name}</b><br />{operation.area}</> : 'Disaster relief'}</p>
+    </header>
   )
 }
 
@@ -382,10 +403,7 @@ export function GetHelp() {
 
   return (
     <div className="help">
-      <header className="help-head">
-        <Logo onDark markSize={28} />
-        <span>{operation ? <><b>{operation.name}</b><br />{operation.area}</> : 'Disaster relief'}</span>
-      </header>
+      <HelpSign request={showing === 'new' ? undefined : current} operation={operation} />
       <main>
         {mine && mine.length > 1 && showing !== 'new' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
@@ -405,20 +423,16 @@ export function GetHelp() {
 
         {showing === 'new' && (
           <form onSubmit={submit}>
-            <div>
-              <h1 className="h1" style={{ fontSize: 34 }}>Get help</h1>
-              <p style={{ margin: '6px 0 14px' }}>Tell volunteers what you need and where you are.</p>
-              <a className="btn full" href="tel:911" style={{ background: 'var(--sev-1)' }}>
-                <Phone size={20} aria-hidden="true" />In danger right now? Call 911
-              </a>
-            </div>
+            <a className="btn danger full big" href="tel:911">
+              <Phone size={20} aria-hidden="true" />In danger right now? Call 911
+            </a>
 
             <fieldset>
               <legend className="q" style={{ marginBottom: 10 }}>What do you need?</legend>
               <div className="needs">
                 {NEEDS.map(({ id, label, icon: Icon }) => (
                   <button key={id} type="button" className="need" aria-pressed={need === id} onClick={() => setNeed(id)}>
-                    <Icon size={28} aria-hidden="true" />{label}
+                    <span className="plaque"><Icon size={30} aria-hidden="true" /></span>{label}
                   </button>
                 ))}
               </div>

@@ -9,12 +9,10 @@ from __future__ import annotations
 import json
 import socket
 import secrets
-import time
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -23,6 +21,7 @@ from .. import notify
 from .. import photos as storage
 from ..config import settings
 from ..db import get_db, utcnow
+from ..limits import address, limit, window
 from ..models import (
     NEEDS,
     STAGES,
@@ -42,6 +41,7 @@ from ..security import (
     hash_code,
     hash_password,
     hash_token,
+    is_local,
     new_code,
     normalize_email,
     normalize_phone,
@@ -106,19 +106,6 @@ def event_out(op: Optional[ReliefOperation]) -> Optional[EventOut]:
 # MARK: - Sign in (no session needed)
 
 
-LOCAL_HOSTS = {"127.0.0.1", "::1"}
-# Headers a reverse proxy adds. A request carrying them came from elsewhere,
-# even though the proxy itself connects from this machine.
-PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
-
-
-def is_local(request: Request) -> bool:
-    """True only for a browser on this computer: the socket's own address, not
-    anything a client could claim in a header."""
-    host = request.client.host if request.client else ""
-    return host in LOCAL_HOSTS and not any(h in request.headers for h in PROXY_HEADERS)
-
-
 def has_coordinators(db: Session) -> bool:
     return bool(db.scalar(select(func.count()).select_from(Coordinator)))
 
@@ -150,10 +137,11 @@ class SessionOut(BaseModel):
     coordinator: CoordinatorOut
 
 
-def start_session(db: Session, coordinator: Coordinator, remember: bool) -> SessionOut:
+def start_session(db: Session, coordinator: Coordinator, remember: bool, source: str) -> SessionOut:
     token = secrets.token_urlsafe(32)
     expires = utcnow() + (timedelta(days=30) if remember else timedelta(hours=12))
-    db.add(CoordinatorToken(coordinator_id=coordinator.id, token_hash=hash_token(token), expires_at=expires))
+    db.add(CoordinatorToken(coordinator_id=coordinator.id, token_hash=hash_token(token), expires_at=expires,
+                            address_hash=hash_code("address", source)))
     coordinator.last_seen_at = utcnow()
     db.commit()
     return SessionOut(token=token, expires_at=iso(expires), coordinator=coordinator_out(coordinator))
@@ -178,7 +166,7 @@ def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)) -> Ses
     c = Coordinator(email=email, full_name=body.full_name.strip(), password_hash=hash_password(body.password))
     db.add(c)
     db.flush()
-    return start_session(db, c, remember=True)
+    return start_session(db, c, remember=True, source=address(request))
 
 
 class LoginIn(BaseModel):
@@ -187,29 +175,43 @@ class LoginIn(BaseModel):
     remember: bool = True
 
 
-_failures: Dict[str, List[float]] = defaultdict(list)
-MAX_FAILURES = 5
+# Wrong passwords are counted per email and internet address together, so a
+# stranger's guesses only ever lock out the stranger.
 FAILURE_WINDOW = 15 * 60
-
-
-def _throttled(key: str) -> bool:
-    now = time.time()
-    _failures[key] = [t for t in _failures[key] if now - t < FAILURE_WINDOW]
-    return len(_failures[key]) >= MAX_FAILURES
+MAX_FAILURES = 5
+# One address trying many different emails.
+MAX_ADDRESS_FAILURES = 30
+# One email tried from many addresses. Past this, only an address that has
+# signed in to that account before may keep trying.
+MAX_ACCOUNT_FAILURES = 50
 
 
 @public.post("/auth/login", response_model=SessionOut)
-def login(body: LoginIn, db: Session = Depends(get_db)) -> SessionOut:
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> SessionOut:
     email = normalize_email(body.email) or body.email.strip().lower()
-    if _throttled(email):
+    source = address(request)
+    pair, place, account = f"login:{email}|{source}", f"login-from:{source}", f"login-to:{email}"
+    c = db.scalar(select(Coordinator).where(Coordinator.email == email))
+    blocked = (
+        window.count(pair, FAILURE_WINDOW) >= MAX_FAILURES
+        or window.count(place, FAILURE_WINDOW) >= MAX_ADDRESS_FAILURES
+        or (window.count(account, FAILURE_WINDOW) >= MAX_ACCOUNT_FAILURES and not signed_in_from(db, c, source))
+    )
+    if blocked:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             "Too many tries. Wait 15 minutes, or reset your password.")
-    c = db.scalar(select(Coordinator).where(Coordinator.email == email))
     if c is None or not c.is_active or not check_password(body.password, c.password_hash):
-        _failures[email].append(time.time())
+        for key in (pair, place, account):
+            window.add(key, FAILURE_WINDOW)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That email and password don't match.")
-    _failures.pop(email, None)
-    return start_session(db, c, body.remember)
+    window.clear(pair)
+    return start_session(db, c, body.remember, source)
+
+
+def signed_in_from(db: Session, c: Optional[Coordinator], source: str) -> bool:
+    return c is not None and db.scalar(select(CoordinatorToken.id).where(
+        CoordinatorToken.coordinator_id == c.id, CoordinatorToken.address_hash == hash_code("address", source)
+    ).limit(1)) is not None
 
 
 class ForgotIn(BaseModel):
@@ -218,17 +220,24 @@ class ForgotIn(BaseModel):
 
 class ForgotOut(BaseModel):
     sent: bool
-    dev_code: Optional[str] = None
+    # False when this server can't email anyone. It says nothing about the
+    # address that was typed.
+    email_set_up: bool
 
 
 @public.post("/auth/forgot", response_model=ForgotOut)
-def forgot(body: ForgotIn, db: Session = Depends(get_db)) -> ForgotOut:
+def forgot(body: ForgotIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> ForgotOut:
     """Emails a reset code. Answers the same whether or not the address has an
-    account, so it can't be used to find out who coordinates."""
+    account, so it can't be used to find out who coordinates. The code itself
+    is never in the answer, in any mode: anyone can ask for anyone's."""
+    limit(request, "forgot", "Too many tries. Wait an hour, or ask whoever runs this server.")
+    answer = ForgotOut(sent=settings.email_configured, email_set_up=settings.email_configured)
+    if not settings.email_configured and not settings.dev_mode:
+        return answer
     email = normalize_email(body.email)
     c = db.scalar(select(Coordinator).where(Coordinator.email == email)) if email else None
     if c is None or not c.is_active:
-        return ForgotOut(sent=True)
+        return answer
     recent = db.scalar(
         select(func.count()).select_from(PasswordReset).where(
             PasswordReset.coordinator_id == c.id,
@@ -236,19 +245,20 @@ def forgot(body: ForgotIn, db: Session = Depends(get_db)) -> ForgotOut:
         )
     )
     if recent >= 3:
-        return ForgotOut(sent=True)
+        return answer
     code = new_code()
     reset = PasswordReset(coordinator_id=c.id, code_hash="", expires_at=utcnow() + timedelta(minutes=30))
     db.add(reset)
     db.flush()
     reset.code_hash = hash_code(reset.id, code)
     db.commit()
-    delivered = notify.send_email(
-        c.email, "Reset your AidFlow password",
+    # After the response, so its timing doesn't give away who has an account.
+    background.add_task(
+        notify.send_email, c.email, "Reset your AidFlow password",
         f"Your AidFlow password reset code is {code}. It expires in 30 minutes. "
         "If you didn't ask for this, ignore this email.",
     )
-    return ForgotOut(sent=True, dev_code=code if (settings.dev_mode and not delivered) else None)
+    return answer
 
 
 class ResetIn(BaseModel):
@@ -258,7 +268,9 @@ class ResetIn(BaseModel):
 
 
 @public.post("/auth/reset", response_model=SessionOut)
-def reset(body: ResetIn, db: Session = Depends(get_db)) -> SessionOut:
+def reset(body: ResetIn, request: Request, db: Session = Depends(get_db)) -> SessionOut:
+    limit(request, "reset", "Too many tries. Wait 15 minutes, then ask for a new code.")
+    source = address(request)
     email = normalize_email(body.email)
     c = db.scalar(select(Coordinator).where(Coordinator.email == email)) if email else None
     bad = HTTPException(status.HTTP_400_BAD_REQUEST, "That code didn't match or has expired. Ask for a new one.")
@@ -282,8 +294,8 @@ def reset(body: ResetIn, db: Session = Depends(get_db)) -> SessionOut:
     # Every other session ends: whoever had the old password is out.
     for t in db.scalars(select(CoordinatorToken).where(CoordinatorToken.coordinator_id == c.id)):
         t.revoked = True
-    _failures.pop(c.email, None)
-    return start_session(db, c, remember=False)
+    window.clear(f"login:{c.email}|{source}")
+    return start_session(db, c, remember=False, source=source)
 
 
 # MARK: - Public shelter registration
@@ -331,8 +343,9 @@ def shelter_out(s: Shelter) -> ShelterOut:
 
 
 @public.post("/shelters", response_model=ShelterOut, status_code=201)
-def register_shelter(body: ShelterIn, db: Session = Depends(get_db)) -> ShelterOut:
+def register_shelter(body: ShelterIn, request: Request, db: Session = Depends(get_db)) -> ShelterOut:
     """Anyone can offer a shelter; a coordinator approves it before it's used."""
+    limit(request, "shelter", "Too many registrations from this connection. Try again in an hour.")
     if normalize_phone(body.contact_phone) is None:
         raise HTTPException(422, "Enter a phone number with its area code.")
     email = body.contact_email.strip()
@@ -550,9 +563,11 @@ def open_requests_query():
     )
 
 
-def effective_level(r: AidRequest) -> int:
-    """For sorting: the rated severity, else the suggestion, else last."""
-    return r.severity or r.suggested_severity or 5
+def effective_level(r: AidRequest) -> float:
+    """For sorting: the rated severity, else the suggestion. A request the rules
+    couldn't read goes after High and before Moderate, not last: nobody knows
+    yet how bad it is, so a person should look soon."""
+    return r.severity or r.suggested_severity or 2.5
 
 
 @router.get("/queue", response_model=QueueOut)
@@ -602,6 +617,39 @@ def queue(
         in_progress=count_stage("help_on_the_way"), resolved=count_stage("done"),
         towns=towns, updated_at=iso(now),
     )
+
+
+class ArrivalOut(BaseModel):
+    id: str
+    reference: Optional[str]
+    need_label: str
+    town: str
+    level: Optional[int]
+
+
+class ArrivalsOut(BaseModel):
+    latest: int
+    items: List[ArrivalOut]
+
+
+@router.get("/arrivals", response_model=ArrivalsOut)
+def arrivals(
+    after: Optional[int] = Query(default=None, ge=0),
+    _: CoordinatorAccess = Depends(require_coordinator),
+    db: Session = Depends(get_db),
+) -> ArrivalsOut:
+    """Requests that came in after number `after`, for the dashboard's alerts.
+    Without `after`, only says where to start from."""
+    latest = db.scalar(select(func.max(AidRequest.seq))) or 0
+    if after is None:
+        return ArrivalsOut(latest=latest, items=[])
+    rows = db.scalars(open_requests_query().where(AidRequest.seq > after, AidRequest.seq <= latest)).all()
+    rows = sorted(rows, key=effective_level)
+    return ArrivalsOut(latest=latest, items=[
+        ArrivalOut(id=r.id, reference=r.reference, need_label=NEED_LABELS.get(r.need, r.need), town=r.town,
+                   level=r.severity or r.suggested_severity)
+        for r in rows[:50]
+    ])
 
 
 # MARK: - Review

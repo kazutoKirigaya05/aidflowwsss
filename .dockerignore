@@ -1,0 +1,11 @@
+.git
+.env
+**/.env
+**/node_modules
+**/dist
+**/dist-demo
+**/.venv
+**/__pycache__
+backend/data
+backend/models
+ml

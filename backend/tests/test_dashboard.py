@@ -1,3 +1,4 @@
+import re
 import pytest
 
 from .conftest import COORD, auth, sign_in
@@ -56,8 +57,6 @@ def test_login_rejects_and_throttles(client):
         assert r.status_code == 401
     r = client.post("/v1/dashboard/auth/login", json={"email": "serena@example.org", "password": PASSWORD})
     assert r.status_code == 429
-    from app.routes import dashboard
-    dashboard._failures.clear()
 
 
 def test_requests_and_dashboard_need_a_session(client):
@@ -66,21 +65,33 @@ def test_requests_and_dashboard_need_a_session(client):
     assert client.get("/v1/dashboard/queue", headers=COORD).status_code == 200
 
 
-def test_password_reset(client):
+def emailed_code(client, monkeypatch, email):
+    """Asks for a reset, and reads the code from the email, not the answer."""
+    from app import notify
+
+    sent = []
+    monkeypatch.setattr(notify, "send_email", lambda to, subject, body: sent.append((to, body)) or True)
+    r = client.post("/v1/dashboard/auth/forgot", json={"email": email})
+    code = re.search(r"\d{6}", sent[0][1]).group(0) if sent else None
+    assert code is None or code not in r.text
+    return r.json(), code
+
+
+def test_password_reset(client, monkeypatch):
     coordinator(client)
-    r = client.post("/v1/dashboard/auth/forgot", json={"email": "serena@example.org"}).json()
-    code = r["dev_code"]
+    known, code = emailed_code(client, monkeypatch, "serena@example.org")
     assert client.post("/v1/dashboard/auth/reset", json={"email": "serena@example.org", "code": "000000"
                        if code != "000000" else "111111", "password": "a new long password"}).status_code == 400
     r = client.post("/v1/dashboard/auth/reset", json={"email": "serena@example.org", "code": code,
                                                       "password": "a new long password"})
     assert r.status_code == 200
     # Back to the usual password for the other tests.
-    r = client.post("/v1/dashboard/auth/forgot", json={"email": "serena@example.org"}).json()
-    client.post("/v1/dashboard/auth/reset", json={"email": "serena@example.org", "code": r["dev_code"],
+    _, code = emailed_code(client, monkeypatch, "serena@example.org")
+    client.post("/v1/dashboard/auth/reset", json={"email": "serena@example.org", "code": code,
                                                   "password": PASSWORD})
-    assert client.post("/v1/dashboard/auth/forgot", json={"email": "nobody@example.org"}).json() == {
-        "sent": True, "dev_code": None}
+    # An unknown address gets the same answer, and no email.
+    unknown, code = emailed_code(client, monkeypatch, "nobody@example.org")
+    assert unknown == known and code is None
 
 
 def test_app_request_reaches_queue_and_triage_reaches_app(client):

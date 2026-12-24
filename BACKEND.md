@@ -24,21 +24,22 @@ Tests: `.venv/bin/python -m pytest -q`
 ## The coordinator dashboard
 
 `dashboard/` is a Vite + React + TypeScript app styled with plain CSS
-(`src/index.css`). The frame is the blue of US roadside service signs, so warm
-colors always mean urgency. Severity is a county route marker: filled once a
+(`src/index.css`). The look comes from US road signs: a white frame, with at most
+one sign per screen holding the thing to act on. Blue is a service sign, orange
+a work-zone sign for a coverage gap, and a warm color always means urgency. Severity is a county route marker: filled once a
 coordinator has rated a request, outlined while it's only a suggestion. Phones
-get a tab bar at the bottom, tablets an icon rail.
+get a tab bar at the bottom; everything wider has the menu across the top.
 
 | Screen | Path |
 | --- | --- |
 | 01 Sign in, plus first-time setup and Forgot password | `/` |
-| 02, 03, 09, 10 Sorting Queue (empty state; 1024 px with menu drawer) | `/queue` |
+| 02, 03, 09, 10 Sorting Queue (empty state; map beside it from 1100 px) | `/queue` |
 | 04, 05 Request Review (override), 06 Assign Team | `/review/<id>` |
 | 07 Coverage Map | `/coverage` |
 | 08 Operations | `/operations` |
 | 11 Register a volunteer shelter (public) | `/register-shelter` |
 | Get help: the requester side in a browser (public) | `/get-help` |
-| Assign Teams (named in the sidebar, not drawn) | `/teams` |
+| Assign Teams (named in the menu, not drawn) | `/teams` |
 
 **First sign-in.** With no coordinators yet, the sign-in page becomes "Set up
 the dashboard" and asks for a name, email and password. For safety this only
@@ -54,9 +55,22 @@ terminal instead:
 cd backend && .venv/bin/python -m app.manage create-coordinator --email you@example.org --name "Your Name"
 ```
 
-Passwords are hashed with PBKDF2-SHA256; five wrong tries lock an email out
-for 15 minutes; Forgot password emails a reset code (shown on screen in dev
-mode when no email is set up).
+Passwords are hashed with PBKDF2-SHA256. Five wrong tries lock that email out
+for 15 minutes, but only from the internet address that made them, so a
+stranger can't lock a coordinator out. Forgot password emails a code; it is
+never shown on screen, because anyone can ask for anyone's. If email isn't set
+up, reset a password from the server's terminal:
+
+```bash
+cd backend && .venv/bin/python -m app.manage reset-password --email you@example.org
+```
+
+**Alerts.** "Turn on alerts" in the menu plays a sound and shows a banner when a
+request comes in, on any screen, and a desktop notification when AidFlow is in
+a background tab. A critical request gets a longer, higher sound. It's set per
+browser, and one AidFlow tab has to stay open. To reach someone when none is,
+set `AIDFLOW_ALERT_PHONES` or `AIDFLOW_ALERT_EMAILS`: they get a message for
+each request that looks critical, up to 20 an hour.
 
 **Live data.** The queue refreshes every 5 seconds, the other screens every
 8 to 15. Nothing on any screen is sample data; every screen has an empty state.
@@ -73,15 +87,27 @@ final call. The app only ever shows the severity a person set.
   damaged photo. The dashboard then says "Model suggests", with the model's
   confidence.
 - *Text rules* (`app/triage.py`): read the need type and the requester's own
-  words (skipping negations like "no injuries"). Used alone when there's no
-  photo or no model, shown as "Rules suggest".
+  words. Life-threatening words suggest S1 whatever the need type: chest pain,
+  trapped, oxygen, carbon monoxide, a gas leak, a downed or live power line.
+  No heat, a dead furnace, freezing temperatures or a stranded car suggest at
+  least S2; no power or burst pipes at least S3. A "no" only cancels the word
+  it's about: "no injuries" does, "no heat, chest pain" doesn't. Used alone
+  when there's no photo or no model, shown as "Rules suggest".
+
+**Don't rely on the photo model for winter weather.** It learned from photos of
+storm, flood and earthquake damage, not snow, ice or cold. A photo can raise a
+suggestion but never lower one, and a calm photo no longer rates a request the
+words couldn't. The word lists are a safety net too: they miss misspellings and
+other languages, so a person still has to read every request.
 
 How they combine, in `severity_from_damage` and `apply_suggestion`: severe
 damage suggests S2, raised to S1 when the description says a life may be at
 risk (chest pain, trapped, on the roof, water rising, and so on); mild suggests
 S3; little or none suggests S4. Then the more urgent of that and the text rules
 wins, so a calm photo never talks down an urgent description. The queue sorts
-by the coordinator's severity, then the suggestion, then time waiting.
+by the coordinator's severity, then the suggestion, then time waiting. Requests
+nobody could rate come after S2 and before S3. Unrated open requests get a
+fresh suggestion each time the server starts.
 Overriding a suggestion needs a reason, logged with the coordinator's initials.
 
 The model's weights aren't in the repository. To make them, open
@@ -104,7 +130,7 @@ needed). Each request with a location is a pin colored by severity: solid with
 its number once a coordinator has rated it, hollow and dashed while it's only a
 suggestion. Team bases are dark squares, and every coverage-gap town gets a
 dashed orange ring around its open requests. Click a pin for its details and
-"Open request". "Schematic" switches to the design's block view: one block per
+"Open request". "By town" switches to the design's block view: one block per
 town, coloured being worked / silent / coverage gap.
 
 **Get help (`/get-help`).** A public page that does what the iOS app does, so
@@ -156,11 +182,19 @@ Verifying a code finds the account for that number, or creates it.
 "Get help without an account" gives the person a guest session. If they later
 sign in, their requests move to the account.
 
-With no text provider set up and `AIDFLOW_DEV_MODE=1` (the `.env` default),
-codes are written to the server log and shown on the app's code screen under
-"Development server". To send real texts, set `TWILIO_ACCOUNT_SID`,
-`TWILIO_AUTH_TOKEN` and `TWILIO_FROM` in `.env`. For email codes, set the
-`SMTP_*` values. **Set `AIDFLOW_DEV_MODE=0` before real people use it.**
+To send real codes, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and
+`TWILIO_FROM` for texts, and the `SMTP_*` values for email, in `.env`. Check
+them, and everything else that matters before launch, with:
+
+```bash
+cd backend && .venv/bin/python -m app.manage check --email you@example.org --phone 317-555-0100
+```
+
+Without them, signing in by phone or email doesn't work; getting help as a guest
+does. While developing, `AIDFLOW_DEV_MODE=1` writes codes to the server log and
+shows them to apps on the same computer, like the simulator. A real phone never
+gets them; read the log. **Never turn it on where real people use AidFlow.** If
+your `.env` is from before this was off by default, change it to 0.
 
 The same Twilio settings also text requesters when a coordinator moves their
 request to Assigned, Help on the way or Done, if they left "Text updates" on.
@@ -172,7 +206,7 @@ coverage, operations, shelters; see http://localhost:8000/docs) with a
 coordinator's session token. Scripts and other tools can use the older
 `/v1/coordinator/*` calls below, sending
 `Authorization: Bearer <AIDFLOW_COORDINATOR_KEY>` (the key in `backend/.env`).
-CORS is open by default (`AIDFLOW_CORS_ORIGINS=*`). Narrow it before going live.
+Other websites can't call the API unless you list them in `AIDFLOW_CORS_ORIGINS`.
 
 | Call | What it's for |
 | --- | --- |
@@ -208,17 +242,91 @@ curl -H "Authorization: Bearer $(grep COORDINATOR_KEY backend/.env | cut -d= -f2
   `DATABASE_URL=postgresql+psycopg://user:pass@host/aidflow`. Tables are
   created on startup.
 
+## Hosting
+
+`docker-compose.yml` runs AidFlow on one Linux server: the app, Caddy (which
+gets and renews an HTTPS certificate by itself), and a daily backup. You need:
+
+- A server with Docker, at least 1 GB of memory (3 GB with the photo model),
+  and ports 80 and 443 open. Any provider's small virtual server works.
+- A domain or subdomain with an A record pointing at the server's address.
+
+On the server:
+
+```bash
+git clone https://github.com/kazutoKirigaya05/aidflowwsss.git && cd aidflowwsss
+```
+
+```bash
+./deploy/setup.sh aidflow.example.org
+```
+
+That writes `.env` with fresh secrets. Fill in its `TWILIO_*` and `SMTP_*`
+values, then start everything:
+
+```bash
+docker compose up -d --build
+```
+
+Create the first coordinator, then check the setup:
+
+```bash
+docker compose exec app python -m app.manage create-coordinator --email you@example.org --name "Your Name"
+```
+
+```bash
+docker compose exec app python -m app.manage check --email you@example.org --phone 317-555-0100
+```
+
+To update, `git pull` and run `docker compose up -d --build` again. The database
+and photos live in the `data` volume, which survives restarts, updates and
+`docker compose down`. **`docker compose down -v` deletes it, backups included.**
+
+For the photo model, put its weights in `backend/models/`, set `PHOTO_MODEL=1`
+in `.env` and rebuild. Run one app container only: SQLite and the limits below
+rely on it.
+
+**Backups.** The `backup` service copies the database and photos when it starts
+and then daily, keeping 14 database copies in the `backups` volume. That volume
+is on the same server, so also fill in the off-site part of `.env`: it copies
+the backups to any S3-compatible storage every hour. They hold names, addresses
+and medical details, so keep that storage private. To restore (newest shown
+last in the list):
+
+```bash
+docker compose exec backup ls /backups
+```
+
+```bash
+docker compose stop app backup
+```
+
+```bash
+docker compose run --rm --no-deps backup python -m app.manage restore /backups/FILE_NAME
+```
+
+```bash
+docker compose up -d
+```
+
+The replaced database is kept beside the new one. Try a restore once before you
+need it. Without Docker, `python -m app.manage backup --to FOLDER` does the same.
+
+**Limits.** One person can send 6 requests an hour. One internet address can
+start 60 guest sessions, send 40 requests and ask for 15 sign-in codes an hour;
+a shelter's shared Wi-Fi counts as one address, so raise
+`AIDFLOW_LIMIT_SCALE` for a big event. Sign-in texts stop at 500 a day in total
+and only go to +1 numbers. Every limit is in `backend/app/limits.py` or `.env`.
+Set a spending alert in Twilio too.
+
 ## Before going live
 
-- `AIDFLOW_DEV_MODE=0`, with Twilio set up.
-- Serve over https (any host that runs Python, behind TLS) and set the app's
-  Release `AIDFLOW_API_BASE_URL` to that address.
-- Postgres instead of SQLite, and photos on durable storage. `app/photos.py`
-  is the one file to change for S3.
-- Narrow `AIDFLOW_CORS_ORIGINS` to the dashboard's origin.
-- Keep `backend/.env` private: its coordinator key can call every
-  `/v1/coordinator/*` endpoint. Nothing else needs it; remove it from `.env`
-  if no scripts use those endpoints.
+- `manage check` shows nothing to fix, and the test email and text arrived.
+- Off-site backups are on, and you've tried a restore.
+- Every coordinator has clicked "Turn on alerts" and heard the sound.
+- The app's Release `AIDFLOW_API_BASE_URL` is your https address.
+- Keep `.env` private: its coordinator key can call every `/v1/coordinator/*`
+  endpoint. Nothing else needs it; remove it if no scripts use those endpoints.
 - Sign in with Apple (only on `WelcomeView`, which the app doesn't show by
   default) needs the "Sign in with Apple" capability and your team in Xcode.
 

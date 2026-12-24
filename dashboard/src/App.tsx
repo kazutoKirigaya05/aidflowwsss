@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { AlertsProvider } from './alerts'
 import { useSession } from './session'
 import { SignIn } from './pages/SignIn'
 import { Queue } from './pages/Queue'
@@ -19,6 +20,7 @@ export default function App() {
   if (!coordinator) return <SignIn />
 
   return (
+    <AlertsProvider>
     <Routes>
       <Route path="/" element={<Navigate to="/queue" replace />} />
       <Route path="/queue" element={<Queue />} />
@@ -29,5 +31,6 @@ export default function App() {
       <Route path="/operations" element={<Operations />} />
       <Route path="*" element={<Navigate to="/queue" replace />} />
     </Routes>
+    </AlertsProvider>
   )
 }

@@ -1,7 +1,8 @@
 """Outbound texts and emails.
 
-With Twilio or SMTP configured, messages go out for real. Without them, they
-are written to the server log, which is what you want on a laptop. Sending
+With Twilio or SMTP configured, messages go out for real. Without them, dev mode
+writes them to the server log, which is what you want on a laptop; otherwise the
+log only says one wasn't sent, since messages can hold sign-in codes. Sending
 never raises into a request: a failed text must not fail someone's ask for help.
 """
 
@@ -11,18 +12,20 @@ import base64
 import json
 import logging
 import smtplib
+import ssl
 import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 
 from .config import settings
+from .limits import window
 
 log = logging.getLogger("aidflow.notify")
 
 
 def send_sms(to: str, body: str) -> bool:
     if not settings.sms_configured:
-        log.info("SMS (not sent, no provider) to %s: %s", to, body)
+        log.info("SMS (not sent, no provider) to %s: %s", to, body if settings.dev_mode else "(hidden)")
         return False
     url = (
         "https://api.twilio.com/2010-04-01/Accounts/"
@@ -44,7 +47,8 @@ def send_sms(to: str, body: str) -> bool:
 
 def send_email(to: str, subject: str, body: str) -> bool:
     if not settings.email_configured:
-        log.info("Email (not sent, no provider) to %s: %s / %s", to, subject, body)
+        log.info("Email (not sent, no provider) to %s: %s / %s", to, subject,
+                 body if settings.dev_mode else "(hidden)")
         return False
     msg = EmailMessage()
     msg["From"] = settings.smtp_from
@@ -52,8 +56,15 @@ def send_email(to: str, subject: str, body: str) -> bool:
     msg["Subject"] = subject
     msg.set_content(body)
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
-            smtp.starttls()
+        tls = ssl.create_default_context()
+        # Port 465 is encrypted from the first byte; others upgrade first.
+        implicit = settings.smtp_port == 465
+        with (
+            smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10, context=tls) if implicit
+            else smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
+        ) as smtp:
+            if not implicit:
+                smtp.starttls(context=tls)
             if settings.smtp_user:
                 smtp.login(settings.smtp_user, settings.smtp_password or "")
             smtp.send_message(msg)
@@ -75,3 +86,19 @@ def stage_text(stage: str, reference: str | None) -> str | None:
     if template is None:
         return None
     return template.format(ref=f" {reference}" if reference else "")
+
+
+def alert_critical(reference: str, need: str, town: str) -> None:
+    """Tells whoever is on call that a request looks critical, for when nobody
+    has the dashboard open. No personal details: these go to lock screens."""
+    if not (settings.alert_phones or settings.alert_emails):
+        return
+    # Caps the bill if someone floods the queue.
+    if not window.take("critical-alert", 20, 60 * 60):
+        log.warning("Not sending an alert for %s: 20 already went out this hour.", reference)
+        return
+    text = f"AidFlow: {reference} looks critical. {need}{f' in {town}' if town else ''}. Open the dashboard to review it."
+    for phone in settings.alert_phones:
+        send_sms(phone, text)
+    for email in settings.alert_emails:
+        send_email(email, f"{reference} looks critical", text)

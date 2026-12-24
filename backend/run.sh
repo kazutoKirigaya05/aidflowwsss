@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # .venv/.installed is written only after a complete install, so an interrupted
 # first run is picked up again, and a changed requirements.txt is reinstalled.
-if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
+if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ] || [ requirements-server.txt -nt .venv/.installed ]; then
   echo "Installing Python packages. The first time takes a few minutes (PyTorch is large)..."
   [ -x .venv/bin/python ] || python3 -m venv .venv
   .venv/bin/python -m pip install -q --upgrade pip

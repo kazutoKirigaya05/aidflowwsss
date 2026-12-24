@@ -1,0 +1,9 @@
+# What the server needs to run. The photo model's packages are separate
+# because they are large.
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30
+SQLAlchemy>=2.0,<3
+PyJWT[crypto]>=2.8
+
+# Postgres: uncomment and set DATABASE_URL=postgresql+psycopg://...
+# psycopg[binary]>=3.1

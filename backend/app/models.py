@@ -274,6 +274,9 @@ class CoordinatorToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Where the sign-in came from (a keyed hash of the address), so strangers
+    # guessing passwords can't lock someone out of a place they've used before.
+    address_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
     coordinator: Mapped[Coordinator] = relationship()
 

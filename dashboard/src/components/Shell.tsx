@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Activity, ClipboardCheck, ListOrdered, Map as MapIcon, Smartphone, Users } from 'lucide-react'
+import { Activity, Bell, BellRing, ClipboardCheck, ListOrdered, Map as MapIcon, Smartphone, Users } from 'lucide-react'
 import { PhoneLink } from './PhoneLink'
+import { useAlerts } from '../alerts'
 import { api } from '../api'
 import { useSession } from '../session'
 import { day } from '../format'
@@ -15,7 +16,7 @@ const NAV = [
   { to: '/operations', label: 'Operations', short: 'Ops', icon: Activity },
 ]
 
-function Sidebar({ onPhone }: { onPhone: () => void }) {
+function MainNav() {
   const { openCount, setOpenCount } = useSession()
   useEffect(() => {
     if (openCount != null) return
@@ -25,25 +26,16 @@ function Sidebar({ onPhone }: { onPhone: () => void }) {
   }, [openCount, setOpenCount])
   const { pathname } = useLocation()
   return (
-    <aside className="sidebar">
-      <div className="brand"><Logo onDark /></div>
-      <nav className="nav" aria-label="Main">
-        {NAV.map(({ to, label, short, icon: Icon, count }) => (
-          <NavLink key={to} to={to} title={label} aria-label={label} aria-current={pathname.startsWith(to) ? 'page' : undefined}>
-            <Icon size={22} aria-hidden="true" />
-            <span className="long">{label}</span>
-            <span className="short">{short}</span>
-            {count && openCount != null && <span className="count">{openCount}</span>}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="foot">
-        <button onClick={onPhone} title="Open on a phone" aria-label="Open on a phone">
-          <Smartphone size={22} aria-hidden="true" />
-          <span className="long">Open on a phone</span>
-        </button>
-      </div>
-    </aside>
+    <nav className="nav" aria-label="Main">
+      {NAV.map(({ to, label, short, icon: Icon, count }) => (
+        <NavLink key={to} to={to} title={label} aria-label={label} aria-current={pathname.startsWith(to) ? 'page' : undefined}>
+          <Icon size={22} aria-hidden="true" />
+          <span className="long">{label}</span>
+          <span className="short">{short}</span>
+          {count && openCount != null && <span className="count">{openCount}</span>}
+        </NavLink>
+      ))}
+    </nav>
   )
 }
 
@@ -147,8 +139,9 @@ function AddCoordinator({ onClose }: { onClose: () => void }) {
   )
 }
 
-function TopBar({ onEditEvent }: { onEditEvent: () => void }) {
+function TopBar({ onEditEvent, onPhone }: { onEditEvent: () => void; onPhone: () => void }) {
   const { coordinator, event, onDuty, signOut } = useSession()
+  const alerts = useAlerts()
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -166,7 +159,8 @@ function TopBar({ onEditEvent }: { onEditEvent: () => void }) {
 
   return (
     <header className="topbar">
-      <span className="mark"><Logo markSize={28} /></span>
+      <span className="brand"><Logo markSize={30} /></span>
+      <MainNav />
       <button
         className="event-title"
         title={[
@@ -179,7 +173,14 @@ function TopBar({ onEditEvent }: { onEditEvent: () => void }) {
         <b>{event ? event.name : 'Set up the event'}</b>
         {event?.area && <span>{event.area}{event.is_active ? '' : ', ended'}</span>}
       </button>
-      <div style={{ flex: 1 }} />
+      <button className={`btn quiet bell${alerts.on ? ' icon' : ''}`} aria-pressed={alerts.on} onClick={alerts.toggle}
+        title={alerts.on ? 'Alerts for new requests are on. Click to turn them off.' : 'Play a sound and show a notification when a request comes in'}
+        aria-label={alerts.on ? 'Alerts for new requests' : undefined}>
+        {alerts.on ? <BellRing size={20} aria-hidden="true" /> : <><Bell size={20} aria-hidden="true" /><span>Turn on alerts</span></>}
+      </button>
+      <button className="btn quiet icon phone-btn" onClick={onPhone} title="Open on a phone" aria-label="Open on a phone">
+        <Smartphone size={20} aria-hidden="true" />
+      </button>
       {coordinator && (
         <div ref={ref}>
           <button className="who" aria-expanded={open} aria-label={`${coordinator.full_name}, account`} onClick={() => setOpen((o) => !o)}>
@@ -213,7 +214,15 @@ function TopBar({ onEditEvent }: { onEditEvent: () => void }) {
   )
 }
 
-export function Shell({ title, children, hasAction = false }: { title: string; children: ReactNode; hasAction?: boolean }) {
+// A page with a side map passes it as `map`: it runs to the edge of the
+// window beside the scrolling column, instead of sitting in a box.
+export function Shell({ title, children, map, mapFirst = false, hasAction = false }: {
+  title: string
+  children: ReactNode
+  map?: ReactNode
+  mapFirst?: boolean
+  hasAction?: boolean
+}) {
   const [editing, setEditing] = useState(false)
   const [phone, setPhone] = useState(false)
   useEffect(() => {
@@ -222,10 +231,10 @@ export function Shell({ title, children, hasAction = false }: { title: string; c
 
   return (
     <div className="shell">
-      <Sidebar onPhone={() => setPhone(true)} />
-      <div className="content">
-        <TopBar onEditEvent={() => setEditing(true)} />
+      <TopBar onEditEvent={() => setEditing(true)} onPhone={() => setPhone(true)} />
+      <div className={`body${map ? ' with-map' : ''}${mapFirst ? ' map-first' : ''}`}>
         <main className={`main${hasAction ? ' has-action' : ''}`}>{children}</main>
+        {map}
       </div>
       {editing && <EventEditor onClose={() => setEditing(false)} />}
       {phone && <PhoneLink onClose={() => setPhone(false)} />}

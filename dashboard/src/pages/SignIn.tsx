@@ -15,7 +15,6 @@ export function SignIn() {
   const [remember, setRemember] = useState(true)
   const [fullName, setFullName] = useState('')
   const [code, setCode] = useState('')
-  const [devCode, setDevCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -49,9 +48,10 @@ export function SignIn() {
         begin(await api.setup({ full_name: fullName, email, password }), true)
       } else if (mode === 'forgot') {
         const r = await api.forgot(email)
-        setDevCode(r.dev_code)
         go('reset')
-        setNote('If that email belongs to a coordinator, a code is on its way. It expires in 30 minutes.')
+        setNote(r.email_set_up
+          ? 'If that email belongs to a coordinator, a code is on its way. It expires in 30 minutes.'
+          : 'This server can’t send email yet. Ask the person who runs it to reset your password there.')
       } else {
         begin(await api.reset({ email, code, password }), false)
       }
@@ -134,9 +134,6 @@ export function SignIn() {
             </label>
           )}
 
-          {devCode && mode === 'reset' && (
-            <p className="meta" style={{ margin: 0 }}>Development server, no email set up. Your code is {devCode}.</p>
-          )}
           {error && (
             <p className="error-text" role="alert">
               {error}
@@ -159,14 +156,13 @@ export function SignIn() {
             </button>
           )}
           {mode === 'signin' && (
-            <span style={{ display: 'flex', gap: '4px 24px', flexWrap: 'wrap', borderTop: '1px solid var(--line)', paddingTop: 16 }}>
-              <Link className="text-link" to="/get-help">
-                Need help? Send a request
-              </Link>
-              <Link className="text-link" to="/register-shelter">
-                Register a volunteer shelter
-              </Link>
-            </span>
+            <div className="public">
+              <h2 className="h3">Not a coordinator?</h2>
+              <div className="row">
+                <Link className="btn secondary" to="/get-help">Ask for help</Link>
+                <Link className="btn secondary" to="/register-shelter">Register a shelter</Link>
+              </div>
+            </div>
           )}
         </form>
       </div>

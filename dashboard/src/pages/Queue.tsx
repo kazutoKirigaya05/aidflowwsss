@@ -19,9 +19,9 @@ const LEVELS: Level[] = [1, 2, 3, 4]
 const levelOf = (r: QueueRow) => r.severity ?? r.suggested_severity
 
 function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
   useEffect(() => {
-    const m = window.matchMedia('(min-width: 1280px)')
+    const m = window.matchMedia('(min-width: 1100px)')
     const on = () => setWide(m.matches)
     m.addEventListener('change', on)
     return () => m.removeEventListener('change', on)
@@ -31,9 +31,9 @@ function useWide() {
 
 function SideMap() {
   const { data } = usePolling((signal) => api.coverage(signal), [], 10000)
-  if (!data) return null
+  if (!data) return <div className="map-pane" />
   return (
-    <div className="box queue-map" aria-label="Map of open requests">
+    <div className="map-pane" role="region" aria-label="Map of open requests">
       {data.points.length + data.teams.length > 0 ? (
         <RequestMap data={data} />
       ) : (
@@ -47,7 +47,7 @@ function Row({ r }: { r: QueueRow }) {
   const note = severityNote(r)
   const level = levelOf(r)
   return (
-    <Link className="qrow" to={`/review/${r.id}`} data-id={r.id}>
+    <Link className={`qrow${level === 1 ? ' first' : ''}`} to={`/review/${r.id}`} data-id={r.id}>
       <Shield level={level} size={44} suggested={r.severity == null} />
       <div className="what">
         <b>{needIn(r.need_label, r.town)}</b>
@@ -95,6 +95,14 @@ export function Queue() {
     rememberQueue(items.map((i) => i.id), params.toString())
   }, [data, items, setOpenCount, params])
 
+  // In the server's order: a request nobody could read yet comes after High,
+  // because it might be anything. "Not opened" is sorted newest first, so it stays one list.
+  const groups = tab === 'new' ? [{ name: 'Newest first', rows: items }] : ([1, 2, null, 3, 4] as const).map((l) => ({
+    name: l ? SEVERITY_NAMES[l] : 'Not rated',
+    rows: items.filter((r) => (levelOf(r) ?? null) === l),
+  }))
+  const shownGroups = groups.filter((g) => g.rows.length)
+
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
@@ -117,22 +125,14 @@ export function Queue() {
   const allClear = data && data.total_open === 0 && !filtered
 
   return (
-    <Shell title="Sorting queue">
-      <div className={`queue-split${wide ? '' : ' single'}`}>
-        <div className="queue-col">
-          <div className="page-head">
-            <div className="titles">
-              <h1 className="h1">{data ? `${data.total_open} open ${data.total_open === 1 ? 'request' : 'requests'}` : 'Open requests'}</h1>
-              {error && data && <span className="meta">Reconnecting…</span>}
-            </div>
-            {items[0] && <button className="btn review-next" onClick={() => navigate(`/review/${items[0].id}`)}>Review {ref(items[0])}</button>}
-          </div>
-
+    <Shell title="Sorting queue" map={wide ? <SideMap /> : undefined}>
+          {(!data || allClear) && <h1 className="h1">Open requests</h1>}
+          {error && data && <span className="meta" role="status">Reconnecting…</span>}
           {error && !data && <div className="banner warn">{error}</div>}
           {!data && !error && <p className="meta">Loading requests…</p>}
 
           {allClear ? (
-            <div className="box empty">
+            <div className="empty">
               <h2 className="h2">Nobody is waiting</h2>
               <p>New requests appear here on their own. To try it, send one from the Get help page.</p>
               <div className="row" style={{ justifyContent: 'center' }}>
@@ -143,6 +143,11 @@ export function Queue() {
           ) : (
             data && (
               <>
+                <div className="sign queue-sign">
+                  <div className="queue-sign-top">
+                    <h1>{data.total_open} open {data.total_open === 1 ? 'request' : 'requests'}</h1>
+                    {items[0] && <button className="btn on-sign" onClick={() => navigate(`/review/${items[0].id}`)}>Review {ref(items[0])}</button>}
+                  </div>
                 <div className="lanes" role="group" aria-label="Filter by severity">
                   {LEVELS.map((l) => {
                     const n = data.items.filter((r) => levelOf(r) === l).length
@@ -154,15 +159,18 @@ export function Queue() {
                     )
                   })}
                 </div>
+                </div>
 
-                <div className="row">
+                <div className="row tools">
                   <label className="search">
                     <Search size={18} aria-hidden="true" />
                     <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, street or AF number" aria-label="Search requests" />
                   </label>
-                  {TABS.map((t) => (
-                    <button key={t.id} className="chip" aria-pressed={tab === t.id} onClick={() => set('tab', t.id === 'severity' ? '' : t.id)}>{t.label}</button>
-                  ))}
+                  <div className="seg" role="group" aria-label="Which requests to show">
+                    {TABS.map((t) => (
+                      <button key={t.id} aria-pressed={tab === t.id} onClick={() => set('tab', t.id === 'severity' ? '' : t.id)}>{t.label}</button>
+                    ))}
+                  </div>
                 </div>
                 {filtered && (
                   <div className="row">
@@ -173,8 +181,13 @@ export function Queue() {
                   </div>
                 )}
 
-                <div className="box qlist">
-                  {items.map((r) => <Row key={r.id} r={r} />)}
+                <div className="qlist">
+                  {shownGroups.map((g) => (
+                    <section key={g.name} aria-label={g.name}>
+                      <h2>{g.name}</h2>
+                      {g.rows.map((r) => <Row key={r.id} r={r} />)}
+                    </section>
+                  ))}
                   {items.length === 0 && (
                     <div className="empty">
                       <p>
@@ -187,9 +200,6 @@ export function Queue() {
               </>
             )
           )}
-        </div>
-        {wide && <SideMap />}
-      </div>
     </Shell>
   )
 }

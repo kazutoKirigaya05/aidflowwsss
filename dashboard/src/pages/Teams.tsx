@@ -168,7 +168,7 @@ export function Teams() {
         <button className="btn" onClick={() => setEditing('new')}>Add team</button>
       </div>
 
-      <div className="box list">
+      <div className="list">
         {teams.error && !teams.data && <div className="error-text">{teams.error}</div>}
         {teams.data?.length === 0 && (
           <div className="empty">
@@ -184,18 +184,18 @@ export function Teams() {
               {t.current.length > 0 && <span className="meta">Out on {t.current.join(', ')}</span>}
             </span>
             <span className="num">
-              {!t.is_active ? <Tag>Off duty</Tag> : t.free > 0 ? <Tag tone="info">{t.free} free</Tag> : <Tag tone="alert">Booked</Tag>}
-              <br /><span className="meta">{t.members} on the team</span>
+              {!t.is_active ? <Tag>Off duty</Tag> : t.free > 0 ? <b className="wait-num">{t.free} free</b> : <Tag tone="alert">Booked</Tag>}
+              <br /><span className="meta">of {t.members} on the team</span>
             </span>
           </button>
         ))}
       </div>
 
-      <div className="page-head" style={{ marginTop: 10 }}>
+      <div className="page-head second">
         <h2 className="h2">Volunteer shelters</h2>
         <Link className="text-link" to="/register-shelter">Open the registration form</Link>
       </div>
-      <div className="box list">
+      <div className="list">
         {shelters.data?.length === 0 && (
           <div>No shelters registered yet. Share the registration form with churches, schools and community centers.</div>
         )}
