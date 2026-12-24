@@ -6,6 +6,7 @@ freshly generated coordinator key the first time it runs.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +42,12 @@ def _optional(name: str) -> Optional[str]:
 
 def _list(name: str, default: str = "") -> List[str]:
     return [v.strip() for v in os.environ.get(name, default).split(",") if v.strip()]
+
+
+def _first(*names: str) -> Optional[str]:
+    """The first of these that is set. Vercel's Supabase integration has its
+    own names for some of the values."""
+    return next((v for v in map(_optional, names) if v), None)
 
 
 DEFAULT_SECRET = "dev-only-secret-change-me"
@@ -85,6 +92,16 @@ class Settings:
     alert_phones: List[str] = field(default_factory=list)
     alert_emails: List[str] = field(default_factory=list)
 
+    # True on Vercel: nothing on disk or in memory lasts between requests, and
+    # work left for after the response may never run.
+    serverless: bool = False
+    # Where photos go when there's no lasting disk.
+    supabase_url: Optional[str] = None
+    supabase_key: Optional[str] = None
+    photo_bucket: str = "aidflow-photos"
+    # Lets the first coordinator account be created over the internet.
+    setup_code: Optional[str] = None
+
     extra: dict = field(default_factory=dict)
 
     @property
@@ -99,14 +116,19 @@ class Settings:
 def load_settings() -> Settings:
     _load_dotenv(BACKEND_DIR / ".env")
     data_dir = BACKEND_DIR / "data"
+    serverless = _flag("VERCEL")
+    database_url = _first("DATABASE_URL", "POSTGRES_URL") or f"sqlite:///{data_dir / 'aidflow.sqlite3'}"
+    secret = _optional("AIDFLOW_SECRET")
+    if secret is None and serverless:
+        # One less thing to set up. The database address holds a password, so
+        # this is just as private, and the same for every copy of the function.
+        secret = hashlib.sha256(f"aidflow:{database_url}".encode()).hexdigest()
     return Settings(
-        database_url=os.environ.get(
-            "DATABASE_URL", f"sqlite:///{data_dir / 'aidflow.sqlite3'}"
-        ),
+        database_url=database_url,
         photo_dir=Path(os.environ.get("AIDFLOW_PHOTO_DIR", str(data_dir / "photos"))),
         coordinator_key=_optional("AIDFLOW_COORDINATOR_KEY"),
-        secret=_optional("AIDFLOW_SECRET") or DEFAULT_SECRET,
-        dev_mode=_flag("AIDFLOW_DEV_MODE"),
+        secret=secret or DEFAULT_SECRET,
+        dev_mode=_flag("AIDFLOW_DEV_MODE") and not serverless,
         demo_email=(_optional("AIDFLOW_DEMO_EMAIL") or "").lower() or None,
         demo_code=_optional("AIDFLOW_DEMO_CODE"),
         cors_origins=_list("AIDFLOW_CORS_ORIGINS"),
@@ -124,6 +146,11 @@ def load_settings() -> Settings:
         sms_country_codes=_list("AIDFLOW_SMS_COUNTRY_CODES") or ["+1"],
         alert_phones=_list("AIDFLOW_ALERT_PHONES"),
         alert_emails=_list("AIDFLOW_ALERT_EMAILS"),
+        serverless=serverless,
+        supabase_url=(_first("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL") or "").rstrip("/") or None,
+        supabase_key=_first("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"),
+        photo_bucket=_optional("AIDFLOW_PHOTO_BUCKET") or "aidflow-photos",
+        setup_code=_optional("AIDFLOW_SETUP_CODE"),
     )
 
 

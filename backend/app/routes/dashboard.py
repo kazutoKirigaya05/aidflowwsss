@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import socket
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
 
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import notify
 from .. import photos as storage
 from ..config import settings
-from ..db import get_db, utcnow
+from ..db import get_db, lock, utcnow
 from ..limits import address, limit, window
 from ..models import (
     NEEDS,
@@ -112,8 +113,10 @@ def has_coordinators(db: Session) -> bool:
 
 class SetupStateOut(BaseModel):
     needs_setup: bool
-    # Setup only works from the computer running the server.
+    # Setup works from the computer running the server, or from anywhere with
+    # the setup code its owner chose.
     setup_allowed_here: bool
+    setup_needs_code: bool
     event: Optional[EventOut]
 
 
@@ -121,7 +124,8 @@ class SetupStateOut(BaseModel):
 def setup_state(request: Request, db: Session = Depends(get_db)) -> SetupStateOut:
     needs = not has_coordinators(db)
     return SetupStateOut(
-        needs_setup=needs, setup_allowed_here=needs and is_local(request), event=event_out(current_operation(db))
+        needs_setup=needs, setup_allowed_here=needs and is_local(request),
+        setup_needs_code=needs and not is_local(request) and bool(settings.setup_code), event=event_out(current_operation(db))
     )
 
 
@@ -129,6 +133,7 @@ class SetupIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=200)
     email: str
     password: str = Field(min_length=10, max_length=200)
+    setup_code: str = Field(default="", max_length=200)
 
 
 class SessionOut(BaseModel):
@@ -150,12 +155,17 @@ def start_session(db: Session, coordinator: Coordinator, remember: bool, source:
 @public.post("/auth/setup", response_model=SessionOut)
 def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)) -> SessionOut:
     """Creates the first coordinator. Only while there are none at all, and only
-    from a browser on the server's own computer; after that, coordinators add
+    from a browser on the server's own computer or with AIDFLOW_SETUP_CODE; after that, coordinators add
     each other. A server reached over a network is set up with
     `python -m app.manage create-coordinator` instead."""
     if has_coordinators(db):
         raise HTTPException(status.HTTP_409_CONFLICT, "This dashboard is already set up. Sign in instead.")
-    if not is_local(request):
+    if not is_local(request) and settings.setup_code:
+        limit(request, "setup", "Too many tries. Wait an hour, then try again.")
+        if not secrets.compare_digest(body.setup_code.strip().encode(), settings.setup_code.encode()):
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                "That setup code isn't right. It's the AIDFLOW_SETUP_CODE you chose for this server.")
+    elif not is_local(request):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Set up the first coordinator from the computer running AidFlow, at http://localhost:8000.",
@@ -163,6 +173,10 @@ def setup(body: SetupIn, request: Request, db: Session = Depends(get_db)) -> Ses
     email = normalize_email(body.email)
     if email is None:
         raise HTTPException(422, "Enter an email address like name@example.org.")
+    # Two people setting up at once: only the first gets in.
+    lock(db, 727103)
+    if has_coordinators(db):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This dashboard is already set up. Sign in instead.")
     c = Coordinator(email=email, full_name=body.full_name.strip(), password_hash=hash_password(body.password))
     db.add(c)
     db.flush()
@@ -227,6 +241,16 @@ class ForgotOut(BaseModel):
 
 @public.post("/auth/forgot", response_model=ForgotOut)
 def forgot(body: ForgotIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> ForgotOut:
+    started = time.monotonic()
+    answer = start_reset(body, request, background, db)
+    if settings.serverless and answer.email_set_up:
+        # Here the email goes out before the answer. Always take as long as
+        # that would, so timing doesn't show who has an account.
+        time.sleep(max(0.0, 4 - (time.monotonic() - started)))
+    return answer
+
+
+def start_reset(body: ForgotIn, request: Request, background: BackgroundTasks, db: Session) -> ForgotOut:
     """Emails a reset code. Answers the same whether or not the address has an
     account, so it can't be used to find out who coordinates. The code itself
     is never in the answer, in any mode: anyone can ask for anyone's."""
@@ -253,8 +277,8 @@ def forgot(body: ForgotIn, request: Request, background: BackgroundTasks, db: Se
     reset.code_hash = hash_code(reset.id, code)
     db.commit()
     # After the response, so its timing doesn't give away who has an account.
-    background.add_task(
-        notify.send_email, c.email, "Reset your AidFlow password",
+    notify.later(
+        background, notify.send_email, c.email, "Reset your AidFlow password",
         f"Your AidFlow password reset code is {code}. It expires in 30 minutes. "
         "If you didn't ask for this, ignore this email.",
     )
@@ -450,6 +474,8 @@ def lan_address() -> Optional[str]:
 @router.get("/phone-link", response_model=PhoneLinkOut)
 def phone_link(request: Request, _: CoordinatorAccess = Depends(require_coordinator)) -> PhoneLinkOut:
     """Where a phone on the same Wi-Fi can open AidFlow."""
+    if settings.serverless:
+        return PhoneLinkOut(url=f"https://{request.headers.get('x-forwarded-host') or request.url.netloc}")
     if (request.url.hostname or "") not in ("localhost", "127.0.0.1", "::1"):
         return PhoneLinkOut(url=str(request.base_url).rstrip("/"))
     address = lan_address()

@@ -15,6 +15,7 @@ export function SignIn() {
   const [remember, setRemember] = useState(true)
   const [fullName, setFullName] = useState('')
   const [code, setCode] = useState('')
+  const [setupCode, setSetupCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,7 +26,8 @@ export function SignIn() {
       .setupState()
       .then((s) => {
         setEvent(s.event)
-        if (s.needs_setup) setMode(s.setup_allowed_here ? 'setup' : 'setup-elsewhere')
+        if (s.setup_needs_code) setSetupCode('')
+        if (s.needs_setup) setMode(s.setup_allowed_here || s.setup_needs_code ? 'setup' : 'setup-elsewhere')
       })
       .catch((e: Error) => setError(e.message))
   }, [])
@@ -45,7 +47,7 @@ export function SignIn() {
       if (mode === 'signin') {
         begin(await api.login({ email, password, remember }), remember)
       } else if (mode === 'setup') {
-        begin(await api.setup({ full_name: fullName, email, password }), true)
+        begin(await api.setup({ full_name: fullName, email, password, setup_code: setupCode ?? '' }), true)
       } else if (mode === 'forgot') {
         const r = await api.forgot(email)
         go('reset')
@@ -101,6 +103,11 @@ export function SignIn() {
           )}
           {note && <p className="meta" style={{ margin: 0, fontSize: 14 }}>{note}</p>}
 
+          {mode === 'setup' && setupCode !== null && (
+            <Field label="Setup code" hint="The AIDFLOW_SETUP_CODE chosen when this server was set up.">
+              <input type="password" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} autoComplete="off" required />
+            </Field>
+          )}
           {mode === 'setup' && (
             <Field label="Full name">
               <input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" required />

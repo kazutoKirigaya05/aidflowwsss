@@ -9,12 +9,14 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import DEFAULT_SECRET, settings
 from .db import SessionLocal, init_db
+from .photos import in_bucket
 from .routes import auth, coordinator, dashboard, me, requests
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -22,7 +24,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    startup()
+    # On Vercel, the first request does this instead; see `ready` below.
+    if not settings.serverless:
+        startup()
     yield
 
 
@@ -33,6 +37,8 @@ def startup() -> None:
             "run.sh and deploy/setup.sh both do this for you."
         )
     init_db()
+    if settings.serverless:
+        return
     from .triage import refresh_suggestions
 
     with SessionLocal() as db:
@@ -69,6 +75,36 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+started = False
+
+
+def serverless_problem() -> str:
+    """Starts the app once per copy of the function. Returns what's wrong, in
+    words the person setting it up can act on, or nothing."""
+    global started
+    if started:
+        return ""
+    if settings.database_url.startswith("sqlite"):
+        return "AidFlow isn't connected to a database yet. Add DATABASE_URL in Vercel, then redeploy."
+    if not in_bucket():
+        return "AidFlow has nowhere to keep photos yet. Add SUPABASE_URL and SUPABASE_SECRET_KEY in Vercel, then redeploy."
+    try:
+        startup()
+    except Exception:
+        logging.getLogger("aidflow").exception("Couldn't start")
+        return "AidFlow can't reach its database right now. If this is a new setup, check DATABASE_URL in Vercel."
+    started = True
+    return ""
+
+
+if settings.serverless:
+
+    @app.middleware("http")
+    async def ready(request: Request, call_next):
+        problem = await run_in_threadpool(serverless_problem)
+        return JSONResponse({"detail": problem}, status_code=503) if problem else await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)

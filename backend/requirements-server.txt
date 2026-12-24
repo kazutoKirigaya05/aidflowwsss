@@ -5,5 +5,5 @@ uvicorn[standard]>=0.30
 SQLAlchemy>=2.0,<3
 PyJWT[crypto]>=2.8
 
-# Postgres: uncomment and set DATABASE_URL=postgresql+psycopg://...
-# psycopg[binary]>=3.1
+# Postgres, when DATABASE_URL points at one (Supabase, for example)
+psycopg[binary]>=3.1
