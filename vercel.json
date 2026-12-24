@@ -8,7 +8,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 30,
-      "excludeFiles": "{dashboard/**,ml/**,deploy/**,backend/tests/**,backend/data/**,backend/models/*.pth,backend/app/convert_model.py}"
+      "excludeFiles": "{dashboard/**,mobile/**,ml/**,deploy/**,backend/tests/**,backend/data/**,backend/models/*.pth,backend/app/convert_model.py}"
     }
   },
   "rewrites": [

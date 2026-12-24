@@ -175,6 +175,32 @@ server serves.
 The URL reaches the app through `AidFlow/Info.plist` (`AidFlowAPIBaseURL`),
 which also allows plain HTTP to the local network only.
 
+## The Android and iPhone app
+
+`mobile/` is one app for both kinds of phone, made with Expo (React Native). It
+does what `/get-help` does: ask for help with a location and photo, then follow
+the request. It uses a guest session, so nobody needs an account. Coordinators
+use the dashboard in their phone's browser.
+
+```bash
+cd mobile && npm install
+npx expo start
+```
+
+It talks to https://aidflowwsss.vercel.app. To use another server, set
+`EXPO_PUBLIC_API_URL` when you start or build it. Release builds need an `https`
+address.
+
+To build an Android file you can install directly (needs the Android SDK):
+
+```bash
+npx expo prebuild --platform android
+cd android && ./gradlew assembleRelease
+```
+
+The result is `android/app/build/outputs/apk/release/app-release.apk`. It's
+signed with a test key, which is fine for trying it out but not for Google Play.
+
 ## Signing in
 
 There are no passwords. Sign up, sign in and changing your phone number all

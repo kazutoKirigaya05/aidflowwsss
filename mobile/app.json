@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "AidFlow",
+    "slug": "aidflow",
+    "scheme": "aidflow",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.aidflow.app",
+      "supportsTablet": true,
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.aidflow.app",
+      "versionCode": 1,
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "CAMERA"],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "web": { "favicon": "./assets/favicon.png", "bundler": "metro" },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 180, "backgroundColor": "#ffffff" }],
+      ["expo-location", { "locationWhenInUsePermission": "AidFlow sends your location with your request so volunteers can find you." }],
+      ["expo-image-picker", {
+        "cameraPermission": "AidFlow uses the camera so you can show volunteers the damage.",
+        "photosPermission": "AidFlow lets you pick a photo of the damage to send with your request.",
+        "microphonePermission": false
+      }]
+    ]
+  }
+}
