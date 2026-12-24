@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import timedelta
 from typing import List, Optional
 
@@ -23,6 +24,7 @@ from ..serialize import photo_out, request_out
 from ..scoring import score_photo
 from ..triage import apply_suggestion
 
+log = logging.getLogger("aidflow.requests")
 router = APIRouter(prefix="/v1", tags=["requests"])
 
 MAX_PHOTOS_PER_REQUEST = 10
@@ -247,9 +249,16 @@ async def upload_photo(
     log_event(db, request, "requester", "photo_added", {"photo_id": photo.id})
     request.updated_at = utcnow()
     db.commit()
-    # The damage model scores it after the response, so the app never waits. It
-    # is too large to run on Vercel.
-    if not settings.serverless:
+    # The damage model scores it after the response, so the app never waits. On
+    # Vercel nothing runs after the response, so there it takes a second longer.
+    if settings.serverless:
+        try:
+            await run_in_threadpool(score_photo, photo.id)
+        except Exception:  # noqa: BLE001
+            # The photo is saved, which is what matters to the person sending it.
+            log.exception("Couldn't score photo %s", photo.id)
+        db.refresh(photo)
+    else:
         background.add_task(score_photo, photo.id)
     return photo_out(photo, f"/v1/requests/{request.id}/photos")
 
