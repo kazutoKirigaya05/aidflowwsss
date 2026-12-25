@@ -33,6 +33,7 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
+      ["expo-navigation-bar", { "style": "dark", "enforceContrast": false }],
       ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 180, "backgroundColor": "#ffffff" }],
       ["expo-location", { "locationWhenInUsePermission": "AidFlow sends your location with your request so volunteers can find you." }],
       ["expo-image-picker", {

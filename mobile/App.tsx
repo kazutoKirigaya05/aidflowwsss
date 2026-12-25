@@ -174,10 +174,14 @@ function Home() {
   const current = mine.find((r) => r.id === showing)
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: C.white }}>
+    // The clock and the phone's own buttons stay on plain white, not on top of the form.
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={{ flex: 1, backgroundColor: C.white, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
+    >
       <ScrollView
-        ref={scroll} keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: insets.bottom + 32, paddingLeft: insets.left, paddingRight: insets.right }}
+        ref={scroll} keyboardShouldPersistTaps="handled" style={{ marginBottom: insets.bottom }}
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: 32 }}
       >
         <View style={styles.page}>
           <Sign request={current} operation={operation} />
